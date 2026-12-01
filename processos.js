@@ -127,27 +127,87 @@ window.copiar = (txt) => { try{ navigator.clipboard.writeText(txt); toast('Copia
 /* =====================================================================
    PAINEL
    ===================================================================== */
-VIEWS.p_painel = () => {
-  const ativos = S.processos.filter(p=>!['arquivado','encerrado'].includes(p.status));
-  const pend = S.eventos.filter(e=>!e.concluido);
-  const atras = pend.filter(e=>e.data<hoje()).sort((a,b)=>a.data.localeCompare(b.data));
-  const prox = pend.filter(e=>e.data>=hoje() && diasEntre(hoje(),e.data)<=15).sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
-  const parados = ativos.map(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return {p, ref, dias:diasEntre(ref,hoje())}; }).filter(x=>x.dias>=90).sort((a,b)=>b.dias-a.dias);
-  const porStatus = Object.keys(STATUS_PROC).map(k=>[k,S.processos.filter(p=>p.status===k).length]).filter(x=>x[1]);
-  $('#view').innerHTML = `
-  <div class="grid g4">
-    <div class="card kpi"><div class="lbl">Clientes ativos</div><div class="val">${S.clientes.filter(c=>c.ativo!==false).length}</div></div>
-    <div class="card kpi"><div class="lbl">Processos ativos</div><div class="val">${ativos.length}</div><div class="sub">${S.processos.length} no total</div></div>
-    <div class="card kpi"><div class="lbl">Prazos atrasados</div><div class="val ${atras.length?'neg':''}">${atras.length}</div></div>
-    <div class="card kpi"><div class="lbl">Próximos 15 dias</div><div class="val">${prox.length}</div></div>
-  </div>
-  ${atras.length?`<div class="card" style="margin-top:14px;border-color:#f3c1c1"><h3 class="neg">Atrasados</h3>${atras.map(itemEvento).join('')}</div>`:''}
-  <div class="grid g2" style="margin-top:14px">
-    <div class="card"><h3>Próximos 15 dias</h3>${prox.map(itemEvento).join('')||'<div class="empty">Nada agendado.</div>'}</div>
-    <div class="card"><h3>Processos sem andamento há 90 dias ou mais</h3>${parados.slice(0,12).map(x=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${x.p.id}')"><span class="grow"><b>${esc(x.p.acao||'Processo')}</b><br><span class="muted">${esc(x.p.numero||'')} · ${esc(nomeCli(x.p.cliente_id))}</span></span><span class="pill wait">${x.dias} dias</span></div>`).join('')||'<div class="empty">Nenhum processo parado.</div>'}</div>
-  </div>
-  <div class="card" style="margin-top:14px"><h3>Processos por situação</h3>${porStatus.map(([k,n])=>`<div class="list-item" style="cursor:pointer" onclick="PF.status='${k}';S.view='p_processos';render()"><span class="grow">${STATUS_PROC[k]}</span><b>${n}</b></div>`).join('')||'<div class="empty">Nenhum processo cadastrado ainda.</div>'}</div>`;
+VIEWS.p_painel = () => painelRender('proc');
+const procAtivo = p => !['arquivado','encerrado'].includes(p.status);
+function procParados(dias=90){ return S.processos.filter(procAtivo).map(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return {p, ref, dias:diasEntre(ref,hoje())}; }).filter(x=>x.dias>=dias).sort((a,b)=>b.dias-a.dias); }
+const evPend = () => S.eventos.filter(e=>!e.concluido);
+const listaContagem = (titulo, pares, onclick) => `<h3>${titulo}</h3>${pares.map(([k,n,rot])=>`<div class="list-item" style="cursor:pointer" onclick="${onclick(k)}"><span class="grow">${esc(rot)}</span><b>${n}</b></div>`).join('')||'<div class="empty">Nada ainda.</div>'}`;
+WIDGETS.proc = {
+  cli_ativos:{t:'Clientes ativos',tam:'kpi',ok:()=>pode('clientes','ver'),f:()=>kpiHtml('Clientes ativos',S.clientes.filter(c=>c.ativo!==false).length,S.clientes.length+' no total'), ir:()=>{ Object.assign(CF,CF0(),{ativo:'1'}); S.view='p_clientes'; render(); }},
+  proc_ativos:{t:'Processos ativos',tam:'kpi',ok:()=>pode('processos','ver'),f:()=>kpiHtml('Processos ativos',S.processos.filter(procAtivo).length,S.processos.length+' no total'), ir:()=>{ Object.assign(PF,PF0()); S.view='p_processos'; render(); }},
+  prazos_atras:{t:'Prazos atrasados',tam:'kpi',ok:()=>pode('agenda','ver'),f:()=>{ const n=evPend().filter(e=>e.data<hoje()).length; return kpiHtml('Prazos e compromissos atrasados',n,'',n?'neg':''); }, ir:()=>{ AG.modo='lista'; S.view='p_agenda'; render(); }},
+  prox15:{t:'Próximos 15 dias',tam:'kpi',ok:()=>pode('agenda','ver'),f:()=>kpiHtml('Próximos 15 dias',evPend().filter(e=>e.data>=hoje()&&diasEntre(hoje(),e.data)<=15).length), ir:()=>{ AG.modo='lista'; S.view='p_agenda'; render(); }},
+  aud_30:{t:'Audiências nos próximos 30 dias',tam:'kpi',ok:()=>pode('agenda','ver'),f:()=>kpiHtml('Audiências (30 dias)',evPend().filter(e=>e.tipo==='audiencia'&&e.data>=hoje()&&diasEntre(hoje(),e.data)<=30).length), ir:()=>{ AG.tipo='audiencia'; AG.modo='lista'; S.view='p_agenda'; render(); }},
+  parados_n:{t:'Processos sem andamento há 90 dias',tam:'kpi',ok:()=>pode('processos','ver'),f:()=>kpiHtml('Sem andamento há 90+ dias',procParados().length), ir:()=>{ Object.assign(PF,PF0(),{semAnd:'90'}); S.view='p_processos'; render(); }},
+  lista_atras:{t:'Lista: atrasados',tam:'full',ok:()=>pode('agenda','ver'),f:()=>{ const a=evPend().filter(e=>e.data<hoje()).sort((x,y)=>x.data.localeCompare(y.data)); return `<h3 class="${a.length?'neg':''}">Atrasados</h3>${a.map(itemEvento).join('')||'<div class="empty">Nada atrasado.</div>'}`; }},
+  lista_prox:{t:'Lista: próximos 15 dias',tam:'card',ok:()=>pode('agenda','ver'),f:()=>{ const a=evPend().filter(e=>e.data>=hoje()&&diasEntre(hoje(),e.data)<=15).sort((x,y)=>(x.data+(x.hora||'')).localeCompare(y.data+(y.hora||''))); return `<h3>Próximos 15 dias</h3>${a.map(itemEvento).join('')||'<div class="empty">Nada agendado.</div>'}`; }},
+  lista_parados:{t:'Lista: processos sem andamento há 90 dias',tam:'card',ok:()=>pode('processos','ver'),f:()=>`<h3>Processos sem andamento há 90 dias ou mais</h3>${procParados().slice(0,12).map(x=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${x.p.id}')"><span class="grow"><b>${esc(x.p.acao||'Processo')}</b><br><span class="muted">${esc(x.p.numero||'')} · ${esc(nomeCli(x.p.cliente_id))}</span></span><span class="pill wait">${x.dias} dias</span></div>`).join('')||'<div class="empty">Nenhum processo parado.</div>'}`},
+  por_status:{t:'Lista: processos por situação',tam:'card',ok:()=>pode('processos','ver'),f:()=>listaContagem('Processos por situação',Object.keys(STATUS_PROC).map(k=>[k,S.processos.filter(p=>p.status===k).length,STATUS_PROC[k]]).filter(x=>x[1]),k=>`Object.assign(PF,PF0(),{status:'${k}'});S.view='p_processos';render()`)},
+  por_etiqueta:{t:'Lista: processos por etiqueta',tam:'card',ok:()=>pode('processos','ver'),f:()=>listaContagem('Processos por etiqueta',(S.etiquetas||[]).map(e=>[e.nome,S.processos.filter(p=>(p.etiquetas||[]).includes(e.nome)).length,e.nome]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]),k=>`Object.assign(PF,PF0(),{status:'',etqs:['${esc(k)}']});S.view='p_processos';render()`)},
+  por_comarca:{t:'Lista: processos ativos por comarca',tam:'card',ok:()=>pode('processos','ver'),f:()=>{ const c={}; S.processos.filter(procAtivo).forEach(p=>{ const k=p.comarca||'—'; c[k]=(c[k]||0)+1; }); return listaContagem('Processos ativos por comarca',Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,n])=>[k,n,k==='—'?'Sem comarca':k]),k=>`Object.assign(PF,PF0(),{comarca:'${esc(k==='—'?'':k)}'});S.view='p_processos';render()`); }},
+  ult_and:{t:'Lista: últimos andamentos',tam:'card',ok:()=>pode('processos','ver'),f:()=>`<h3>Últimos andamentos</h3>${S.andamentos.slice(0,10).map(a=>{ const p=byId(S.processos,a.processo_id); return `<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${a.processo_id}')"><span class="grow"><b>${esc(a.descricao.slice(0,70))}</b><br><span class="muted">${fdata(a.data)} · ${esc(p?.numero||'')} · ${esc(nomeCli(p?.cliente_id))}</span></span></div>`; }).join('')||'<div class="empty">Nenhum andamento.</div>'}`},
 };
+PAINEL_PADRAO.proc = ['cli_ativos','proc_ativos','prazos_atras','prox15','lista_atras','lista_prox','lista_parados','por_status'].map(id=>({id}));
+const JANELA = {atrasados:'Atrasados', hoje:'Hoje', d7:'Próximos 7 dias', d15:'Próximos 15 dias', d30:'Próximos 30 dias', mes:'Neste mês', pend:'Todos pendentes', conc_mes:'Concluídos neste mês'};
+function procFiltrar(c){
+  const h=hoje();
+  if(c.fonte==='eventos'){ let E=S.eventos.slice(); if(c.evTipo) E=E.filter(e=>e.tipo===c.evTipo);
+    const j=c.janela||'pend', dd=e=>diasEntre(h,e.data);
+    E = j==='conc_mes' ? E.filter(e=>e.concluido && (e.concluido_em||e.data).slice(0,7)===h.slice(0,7)) : E.filter(e=>!e.concluido).filter(e=> j==='atrasados'?e.data<h : j==='hoje'?e.data===h : j==='d7'?(e.data>=h&&dd(e)<=7) : j==='d15'?(e.data>=h&&dd(e)<=15) : j==='d30'?(e.data>=h&&dd(e)<=30) : j==='mes'?e.data.slice(0,7)===h.slice(0,7) : true);
+    return E.sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||''))); }
+  if(c.fonte==='clientes'){ let C=S.clientes.slice(); if(c.ativo!=='') C=C.filter(x=>String(x.ativo!==false?1:0)===(c.ativo??'1')); if(c.tipoCli) C=C.filter(x=>(x.tipo||'PF')===c.tipoCli); if(c.cidade) C=C.filter(x=>(x.cidade||'').toLowerCase()===c.cidade.toLowerCase()); return C; }
+  if(c.fonte==='andamentos'){ const lim=addDias(h,-(Number(c.dias)||30)); let A=S.andamentos.filter(a=>a.data>=lim); if(c.andTipo) A=A.filter(a=>a.tipo===c.andTipo); return A; }
+  let P=S.processos.slice();
+  if(c.status==='ativos'||c.status==null) P=P.filter(procAtivo); else if(c.status) P=P.filter(p=>p.status===c.status);
+  if(c.etqs?.length) P=P.filter(p=>c.etqs.some(e=>(p.etiquetas||[]).includes(e)));
+  if(c.comarca) P=P.filter(p=>p.comarca===c.comarca); if(c.sistema) P=P.filter(p=>p.sistema===c.sistema);
+  if(c.semAnd) P=P.filter(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return diasEntre(ref,h)>=Number(c.semAnd); });
+  return P;
+}
+CUSTOM.proc = {
+  widget: c => ({ t:c.titulo, tam:c.tam||'kpi', ok:()=>pode(c.fonte==='eventos'?'agenda':c.fonte==='clientes'?'clientes':'processos','ver'),
+    f: c2 => { const R=procFiltrar(c2), tam=c2.tam||'kpi';
+      if(tam==='kpi') return kpiHtml(c2.titulo, R.length, '', c2.fonte==='eventos'&&c2.janela==='atrasados'&&R.length?'neg':'');
+      const itens = c2.fonte==='eventos' ? R.slice(0,15).map(itemEvento).join('')
+        : c2.fonte==='clientes' ? R.slice(0,15).map(x=>`<div class="list-item" style="cursor:pointer" onclick="abrirCliente('${x.id}')"><span class="grow"><b>${esc(x.nome)}</b><br><span class="muted">${esc(x.cidade||'')}</span></span></div>`).join('')
+        : c2.fonte==='andamentos' ? R.slice(0,15).map(a=>{ const p=byId(S.processos,a.processo_id); return `<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${a.processo_id}')"><span class="grow">${esc(a.descricao.slice(0,70))}<br><span class="muted">${fdata(a.data)} · ${esc(p?.numero||'')}</span></span></div>`; }).join('')
+        : R.slice(0,15).map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><span class="grow"><b>${esc(p.numero||'sem número')}</b><br><span class="muted">${esc(p.acao||'')} · ${esc(nomeCli(p.cliente_id))}</span></span>${pillStatus(p.status)}</div>`).join('');
+      return `<h3>${esc(c2.titulo)} (${R.length})</h3>${itens||'<div class="empty">Nada.</div>'}${R.length>15?`<div class="muted" style="padding:6px 0">e mais ${R.length-15}…</div>`:''}`; },
+    ir: c2 => { if(c2.fonte==='eventos'){ AG.tipo=c2.evTipo||''; AG.modo='lista'; S.view='p_agenda'; }
+      else if(c2.fonte==='clientes'){ Object.assign(CF,CF0(),{ativo:c2.ativo??'1',tipo:c2.tipoCli||'',cidade:c2.cidade||''}); S.view='p_clientes'; }
+      else if(c2.fonte==='processos'){ Object.assign(PF,PF0(),{status:c2.status??'ativos',etqs:c2.etqs||[],comarca:c2.comarca||'',sistema:c2.sistema||'',semAnd:c2.semAnd||''}); S.view='p_processos'; }
+      else return; render(); } }),
+  form: c => { const comarcas=[...new Set(S.processos.map(p=>p.comarca).filter(Boolean))].sort(), cidades=[...new Set(S.clientes.map(x=>x.cidade).filter(Boolean))].sort();
+    const f=c.fonte||'processos';
+    return `<div class="fgrid">
+    <label class="f s2"><span>Nome do indicador</span><input id="ciT" value="${esc(c.titulo||'')}" placeholder="Ex.: Processos de família ativos"></label>
+    <label class="f s2"><span>Contar</span><select id="ciF"><option value="processos">Processos</option><option value="eventos" ${f==='eventos'?'selected':''}>Prazos e compromissos</option><option value="clientes" ${f==='clientes'?'selected':''}>Clientes</option><option value="andamentos" ${f==='andamentos'?'selected':''}>Andamentos</option></select></label>
+    <div class="s2" id="ciProc"><div class="fgrid">
+      <label class="f"><span>Situação</span><select id="ciSt"><option value="ativos">Ativos</option><option value="" ${c.status===''?'selected':''}>Todas</option>${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}" ${c.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
+      <div class="f"><span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:4px">Etiquetas</span>${msHtml('ciEtq',(S.etiquetas||[]).map(e=>[e.nome,e.nome]),c.etqs||[])}</div>
+      <label class="f"><span>Comarca</span><select id="ciCom"><option value="">Todas</option>${comarcas.map(x=>`<option ${c.comarca===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
+      <label class="f"><span>Sistema</span><select id="ciSis"><option value="">Todos</option>${SISTEMAS.map(x=>`<option ${c.sistema===x?'selected':''}>${x}</option>`).join('')}</select></label>
+      <label class="f"><span>Sem andamento há</span><select id="ciSem"><option value="">Qualquer</option>${[30,60,90,180,365].map(d=>`<option value="${d}" ${String(c.semAnd)===String(d)?'selected':''}>${d}+ dias</option>`).join('')}</select></label></div></div>
+    <div class="s2" id="ciEv"><div class="fgrid">
+      <label class="f"><span>Tipo</span><select id="ciEvT"><option value="">Todos</option>${Object.entries(TIPOS_EV).map(([k,v])=>`<option value="${k}" ${c.evTipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
+      <label class="f"><span>Quando</span><select id="ciJan">${Object.entries(JANELA).map(([k,v])=>`<option value="${k}" ${(c.janela||'pend')===k?'selected':''}>${v}</option>`).join('')}</select></label></div></div>
+    <div class="s2" id="ciCli"><div class="fgrid">
+      <label class="f"><span>Situação</span><select id="ciAt"><option value="1">Ativos</option><option value="0" ${c.ativo==='0'?'selected':''}>Inativos</option><option value="" ${c.ativo===''?'selected':''}>Todos</option></select></label>
+      <label class="f"><span>Tipo</span><select id="ciTc"><option value="">PF e PJ</option><option ${c.tipoCli==='PF'?'selected':''}>PF</option><option ${c.tipoCli==='PJ'?'selected':''}>PJ</option></select></label>
+      <label class="f"><span>Cidade</span><select id="ciCid"><option value="">Todas</option>${cidades.map(x=>`<option ${c.cidade===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label></div></div>
+    <div class="s2" id="ciAnd"><div class="fgrid">
+      <label class="f"><span>Tipo</span><select id="ciAT"><option value="">Todos</option>${Object.entries(TIPOS_AND).map(([k,v])=>`<option value="${k}" ${c.andTipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
+      <label class="f"><span>Nos últimos</span><select id="ciDias">${[7,15,30,60,90].map(d=>`<option value="${d}" ${String(c.dias||30)===String(d)?'selected':''}>${d} dias</option>`).join('')}</select></label></div></div>
+    <p class="muted s2" style="font-size:12.5px;margin:0">Em "Personalizar", o tamanho "Número" mostra só a contagem; "Médio" ou "Largura total" mostram a lista.</p></div>`; },
+  ligar: () => { const t=()=>{ const f=$('#ciF').value; $('#ciProc').classList.toggle('hidden',f!=='processos'); $('#ciEv').classList.toggle('hidden',f!=='eventos'); $('#ciCli').classList.toggle('hidden',f!=='clientes'); $('#ciAnd').classList.toggle('hidden',f!=='andamentos'); }; $('#ciF').onchange=t; t(); },
+  ler: () => { const f=$('#ciF').value, o={titulo:$('#ciT').value.trim(), fonte:f};
+    if(f==='processos') Object.assign(o,{status:$('#ciSt').value, etqs:msLer('ciEtq'), comarca:$('#ciCom').value, sistema:$('#ciSis').value, semAnd:$('#ciSem').value});
+    if(f==='eventos') Object.assign(o,{evTipo:$('#ciEvT').value, janela:$('#ciJan').value});
+    if(f==='clientes') Object.assign(o,{ativo:$('#ciAt').value, tipoCli:$('#ciTc').value, cidade:$('#ciCid').value});
+    if(f==='andamentos') Object.assign(o,{andTipo:$('#ciAT').value, dias:$('#ciDias').value});
+    return o; },
+};
+
 function itemEvento(e){
   const st=evStatus(e), p=byId(S.processos,e.processo_id);
   return `<div class="list-item"><input type="checkbox" ${e.concluido?'checked':''} ${pode('agenda','editar')?'':'disabled'} title="Concluído" onchange="concluirEvento('${e.id}',this.checked)">
@@ -159,23 +219,52 @@ function itemEvento(e){
 /* =====================================================================
    CLIENTES
    ===================================================================== */
+const CF0 = () => ({busca:'', ativo:'1', tipo:'', cidade:'', uf:'', comProc:'', aReceber:'', etq:'', cad:'', aniv:'', ordem:'nome'});
+Object.assign(CF, CF0(), CF);
+function nAtivosCF(){ const P=CF0(); return Object.keys(P).filter(k=>k!=='busca'&&k!=='ordem'&&CF[k]!==P[k]).length; }
 VIEWS.p_clientes = () => {
+  const cidades=[...new Set(S.clientes.map(c=>c.cidade).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const ufs=[...new Set(S.clientes.map(c=>c.uf).filter(Boolean))].sort();
+  const sel=(id,opts,v)=>`<select id="${id}">${opts.map(([k,t])=>`<option value="${esc(k)}" ${String(v)===String(k)?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
   $('#view').innerHTML = `<div class="filters">
-    <input id="cfB" data-fid="cfB" placeholder="Buscar por nome, CPF, telefone, cidade..." value="${esc(CF.busca)}" style="min-width:300px">
-    <select id="cfA"><option value="1">Ativos</option><option value="0">Inativos</option><option value="">Todos</option></select>
+    <input id="cfB" data-fid="cfB" placeholder="Buscar por nome, CPF, telefone, cidade, e-mail..." value="${esc(CF.busca)}" style="min-width:300px">
     <span class="grow"></span><span class="muted" id="cfN"></span></div>
+  ${caixaFiltros('cli', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
+    ${sel('cfA',[['1','Ativos'],['0','Inativos'],['','Ativos e inativos']],CF.ativo)}
+    ${sel('cfT',[['','PF e PJ'],['PF','Pessoa física'],['PJ','Pessoa jurídica']],CF.tipo)}
+    ${sel('cfCid',[['','Todas as cidades']].concat(cidades.map(c=>[c,c])),CF.cidade)}
+    ${ufs.length>1?sel('cfUf',[['','Todos os estados']].concat(ufs.map(c=>[c,c])),CF.uf):''}
+    ${sel('cfP',[['','Com ou sem processos'],['sim','Com processo ativo'],['qualquer','Com algum processo'],['nao','Sem processos']],CF.comProc)}
+    ${(S.etiquetas||[]).length?sel('cfE',[['','Qualquer etiqueta']].concat(S.etiquetas.map(e=>[e.nome,'Processo com: '+e.nome])),CF.etq):''}
+    ${verFin()?sel('cfR',[['','Com ou sem valores'],['sim','Com valores a receber'],['atraso','Com parcelas em atraso']],CF.aReceber):''}
+    ${sel('cfC',[['','Cadastrados em qualquer data'],['30','Cadastrados nos últimos 30 dias'],['90','Nos últimos 90 dias'],['365','No último ano']],CF.cad)}
+    ${sel('cfAn',[['','Aniversário: todos'],['mes','Aniversariantes do mês'],['prox','Aniversário nos próximos 15 dias']],CF.aniv)}
+    <span class="muted">Ordenar</span>${sel('cfO',[['nome','Nome (A-Z)'],['recentes','Cadastro mais recente'],['procs','Mais processos']],CF.ordem)}
+    <button class="btn" id="cfLimpa">Limpar filtros</button></div></div>`, nAtivosCF())}
   <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Cliente</th><th>CPF / CNPJ</th><th>Contato</th><th>Cidade</th><th class="num">Processos</th>${verFin()?'<th class="num">A receber</th>':''}</tr></thead><tbody id="cfBody"></tbody></table></div></div>`;
-  $('#cfA').value=CF.ativo;
+  const aRec = c => S.lanc.filter(l=>l.cliente_id===c.id&&l.tipo==='receita'&&!l.pago);
   const pintar=()=>{
-    const b=CF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,'');
+    const b=CF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,''), h=hoje();
     let C=S.clientes.filter(c=> CF.ativo==='' || String(c.ativo!==false?1:0)===CF.ativo);
-    if(b) C=C.filter(c=>(c.nome+' '+(c.cidade||'')+' '+(c.email||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
+    if(CF.tipo) C=C.filter(c=>(c.tipo||'PF')===CF.tipo);
+    if(CF.cidade) C=C.filter(c=>c.cidade===CF.cidade);
+    if(CF.uf) C=C.filter(c=>c.uf===CF.uf);
+    if(CF.comProc==='sim') C=C.filter(c=>procsDoCli(c.id).some(procAtivo)); else if(CF.comProc==='qualquer') C=C.filter(c=>procsDoCli(c.id).length); else if(CF.comProc==='nao') C=C.filter(c=>!procsDoCli(c.id).length);
+    if(CF.etq) C=C.filter(c=>procsDoCli(c.id).some(p=>(p.etiquetas||[]).includes(CF.etq)));
+    if(CF.aReceber==='sim') C=C.filter(c=>aRec(c).length); else if(CF.aReceber==='atraso') C=C.filter(c=>aRec(c).some(l=>(l.vencimento||l.data)<h));
+    if(CF.cad) C=C.filter(c=>(c.created_at||'').slice(0,10)>=addDias(h,-Number(CF.cad)));
+    if(CF.aniv==='mes') C=C.filter(c=>c.nascimento && c.nascimento.slice(5,7)===h.slice(5,7));
+    else if(CF.aniv==='prox') C=C.filter(c=>{ if(!c.nascimento) return false; for(let i=0;i<=15;i++){ if(addDias(h,i).slice(5)===c.nascimento.slice(5)) return true; } return false; });
+    if(b) C=C.filter(c=>(c.nome+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
+    C.sort(CF.ordem==='recentes'?(a,b)=>(b.created_at||'').localeCompare(a.created_at||''):CF.ordem==='procs'?(a,b)=>procsDoCli(b.id).length-procsDoCli(a.id).length:(a,b)=>a.nome.localeCompare(b.nome));
     $('#cfN').textContent=C.length+' cliente(s)';
-    $('#cfBody').innerHTML = C.map(c=>{ const aR=S.lanc.filter(l=>l.cliente_id===c.id&&l.tipo==='receita'&&!l.pago).reduce((s,l)=>s+Number(l.valor),0);
-      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente.</td></tr>';
+    $('#cfBody').innerHTML = C.map(c=>{ const aR=aRec(c).reduce((s,l)=>s+Number(l.valor),0);
+      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}${c.ativo===false?' <span class="pill neu">inativo</span>':''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}${c.uf?'/'+esc(c.uf):''}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente com esses filtros.</td></tr>';
   };
+  const liga={cfA:'ativo',cfT:'tipo',cfCid:'cidade',cfUf:'uf',cfP:'comProc',cfE:'etq',cfR:'aReceber',cfC:'cad',cfAn:'aniv',cfO:'ordem'};
+  Object.entries(liga).forEach(([id,k])=>{ if($('#'+id)) $('#'+id).onchange=()=>{ CF[k]=$('#'+id).value; pintar(); }; });
+  $('#cfLimpa').onclick=()=>{ Object.assign(CF,CF0(),{busca:CF.busca}); VIEWS.p_clientes(); };
   $('#cfB').oninput=()=>{ CF.busca=$('#cfB').value; pintar(); };
-  $('#cfA').onchange=()=>{ CF.ativo=$('#cfA').value; pintar(); };
   pintar(); $('#cfB').focus();
 };
 window.abrirCliente = id => { S.cliAtual=id; S.view='p_cliente'; render(); window.scrollTo(0,0); };
@@ -285,38 +374,65 @@ window.formCliente = (id, aoSalvar) => {
 /* =====================================================================
    PROCESSOS
    ===================================================================== */
+const PF0 = () => ({busca:'', status:'ativos', comarca:'', sistema:'', etqs:[], cliente:'', polo:'', tribunal:'', sigilo:'', distDe:'', distAte:'', semAnd:'', prazo:'', numero:'', ordem:'dist_desc'});
+Object.assign(PF, PF0());
+function nAtivosPF(){ const P=PF0(); return Object.keys(P).filter(k=>!['busca','ordem'].includes(k) && JSON.stringify(PF[k])!==JSON.stringify(P[k])).length; }
 VIEWS.p_processos = () => {
-  const comarcas=[...new Set(S.processos.map(p=>p.comarca).filter(Boolean))].sort();
-  const etiquetas=[...new Set((S.etiquetas||[]).map(e=>e.nome).concat(S.processos.flatMap(p=>p.etiquetas||[])))].sort((a,b)=>a.localeCompare(b));
+  if(PF.etiqueta){ PF.etqs=[PF.etiqueta]; PF.etiqueta=''; }
+  const uniq = f => [...new Set(S.processos.map(f).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const comarcas=uniq(p=>p.comarca), tribunais=uniq(p=>p.tribunal), polos=uniq(p=>p.polo);
+  const sel=(id,opts,v)=>`<select id="${id}">${opts.map(([k,t])=>`<option value="${esc(k)}" ${String(v)===String(k)?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
+  const clis=S.clientes.filter(c=>procsDoCli(c.id).length).sort((a,b)=>a.nome.localeCompare(b.nome));
   $('#view').innerHTML = `<div class="filters">
-    <input id="pfB" placeholder="Buscar nº, ação, cliente, parte contrária..." value="${esc(PF.busca)}" style="min-width:280px">
-    <select id="pfS"><option value="ativos">Ativos</option><option value="">Todas as situações</option>${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
-    <select id="pfC"><option value="">Todas as comarcas</option>${comarcas.map(c=>`<option>${esc(c)}</option>`).join('')}</select>
-    <select id="pfSi"><option value="">Todos os sistemas</option>${SISTEMAS.map(c=>`<option>${c}</option>`).join('')}</select>
-    ${etiquetas.length?`<select id="pfE"><option value="">Todas as etiquetas</option>${etiquetas.map(c=>`<option>${esc(c)}</option>`).join('')}</select>`:''}
+    <input id="pfB" placeholder="Buscar nº, ação, cliente, parte contrária, vara..." value="${esc(PF.busca)}" style="min-width:300px">
     <span class="grow"></span><span class="muted" id="pfN"></span></div>
+  ${caixaFiltros('proc', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
+    ${sel('pfS',[['ativos','Ativos'],['','Todas as situações']].concat(Object.entries(STATUS_PROC)),PF.status)}
+    ${sel('pfCl',[['','Todos os clientes']].concat(clis.map(c=>[c.id,c.nome])),PF.cliente)}
+    ${sel('pfC',[['','Todas as comarcas']].concat(comarcas.map(c=>[c,c])),PF.comarca)}
+    ${sel('pfT',[['','Todos os tribunais']].concat(tribunais.map(c=>[c,c])),PF.tribunal)}
+    ${sel('pfSi',[['','Todos os sistemas']].concat(SISTEMAS.map(c=>[c,c])),PF.sistema)}
+    ${sel('pfPo',[['','Qualquer polo']].concat(polos.map(c=>[c,c])),PF.polo)}
+    ${(S.etiquetas||[]).length?`<span class="muted">Etiquetas</span>${msHtml('pfE',(S.etiquetas||[]).map(e=>[e.nome,e.nome]),PF.etqs)}`:''}
+    ${sel('pfPz',[['','Com ou sem prazos'],['pend','Com prazo pendente'],['atras','Com prazo atrasado'],['sem','Sem nada na agenda']],PF.prazo)}
+    ${sel('pfSA',[['','Qualquer andamento'],['30','Sem andamento há 30+ dias'],['60','Há 60+ dias'],['90','Há 90+ dias'],['180','Há 180+ dias'],['365','Há 1 ano ou mais']],PF.semAnd)}
+    ${sel('pfSg',[['','Com e sem sigilo'],['sim','Só em segredo de justiça'],['nao','Sem segredo']],PF.sigilo)}
+    ${sel('pfNu',[['','Qualquer número'],['sem','Sem número'],['inval','Número inválido']],PF.numero)}
+    <span class="muted">Distribuídos de</span><input type="date" id="pfD1" value="${PF.distDe}"><span class="muted">a</span><input type="date" id="pfD2" value="${PF.distAte}">
+    <span class="muted">Ordenar</span>${sel('pfO',[['dist_desc','Distribuição mais recente'],['dist','Distribuição mais antiga'],['and','Último andamento'],['cliente','Cliente (A-Z)'],['numero','Número']],PF.ordem)}
+    <button class="btn" id="pfLimpa">Limpar filtros</button></div></div>`, nAtivosPF())}
   <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Processo</th><th>Cliente</th><th>Comarca / juízo</th><th>Sistema</th><th>Último andamento</th><th>Situação</th></tr></thead><tbody id="pfBody"></tbody></table></div></div>`;
-  $('#pfS').value=PF.status; $('#pfC').value=PF.comarca; $('#pfSi').value=PF.sistema; if($('#pfE')) $('#pfE').value=PF.etiqueta;
   const pintar=()=>{
-    const b=PF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,'');
+    const b=PF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,''), h=hoje();
     let P=S.processos.slice();
-    if(PF.status==='ativos') P=P.filter(p=>!['arquivado','encerrado'].includes(p.status)); else if(PF.status) P=P.filter(p=>p.status===PF.status);
+    if(PF.status==='ativos') P=P.filter(procAtivo); else if(PF.status) P=P.filter(p=>p.status===PF.status);
+    if(PF.cliente) P=P.filter(p=>p.cliente_id===PF.cliente);
     if(PF.comarca) P=P.filter(p=>p.comarca===PF.comarca);
+    if(PF.tribunal) P=P.filter(p=>p.tribunal===PF.tribunal);
     if(PF.sistema) P=P.filter(p=>p.sistema===PF.sistema);
-    if(PF.etiqueta) P=P.filter(p=>(p.etiquetas||[]).includes(PF.etiqueta));
-    if(b) P=P.filter(p=>((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')).toLowerCase().includes(b) || (bd.length>=4 && (p.numero||'').replace(/\D/g,'').includes(bd)));
-    P.sort((a,b)=>(b.distribuicao||b.created_at).localeCompare(a.distribuicao||a.created_at));
+    if(PF.polo) P=P.filter(p=>p.polo===PF.polo);
+    if(PF.etqs.length) P=P.filter(p=>PF.etqs.some(e=>(p.etiquetas||[]).includes(e)));
+    if(PF.sigilo) P=P.filter(p=>!!p.segredo===(PF.sigilo==='sim'));
+    if(PF.numero==='sem') P=P.filter(p=>!p.numero); else if(PF.numero==='inval') P=P.filter(p=>p.numero&&!validarCNJ(p.numero));
+    if(PF.distDe) P=P.filter(p=>p.distribuicao&&p.distribuicao>=PF.distDe);
+    if(PF.distAte) P=P.filter(p=>p.distribuicao&&p.distribuicao<=PF.distAte);
+    if(PF.semAnd) P=P.filter(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return diasEntre(ref,h)>=Number(PF.semAnd); });
+    if(PF.prazo){ const ev=pid=>S.eventos.filter(e=>!e.concluido&&e.processo_id===pid);
+      P=P.filter(p=> PF.prazo==='pend'?ev(p.id).length : PF.prazo==='atras'?ev(p.id).some(e=>e.data<h) : !ev(p.id).length); }
+    if(b) P=P.filter(p=>((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||'')).toLowerCase().includes(b) || (bd.length>=4 && (p.numero||'').replace(/\D/g,'').includes(bd)));
+    const dt=p=>p.distribuicao||p.created_at.slice(0,10), ua=p=>ultimoAnd(p.id)?.data||'';
+    P.sort(PF.ordem==='dist'?(a,b)=>dt(a).localeCompare(dt(b)):PF.ordem==='and'?(a,b)=>ua(b).localeCompare(ua(a)):PF.ordem==='cliente'?(a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)):PF.ordem==='numero'?(a,b)=>(a.numero||'~').localeCompare(b.numero||'~'):(a,b)=>dt(b).localeCompare(dt(a)));
     $('#pfN').textContent=P.length+' processo(s)';
     $('#pfBody').innerHTML = P.map(p=>{ const u=ultimoAnd(p.id); const inval=p.numero&&!validarCNJ(p.numero);
       return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td>${p.numero?`<b class="num-copiar" title="Clique para copiar" onclick="event.stopPropagation();copiar('${esc(p.numero)}')">${esc(p.numero)} <span class="muted" style="font-weight:400;font-size:11px">⧉</span></b>`:'<b>sem número</b>'}${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>' '+pillEtq(e)).join('')}</td>
       <td>${esc(nomeCli(p.cliente_id))}</td><td>${esc(p.comarca||'')}${p.vara?'<br><span class="muted">'+esc(p.vara)+'</span>':''}</td><td>${esc(p.sistema||'')}${LINK_SISTEMA[p.sistema]?`<br><a class="btn sm" style="margin-top:4px" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="event.stopPropagation();${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir ${esc(p.sistema)}</a>`:''}</td>
-      <td>${u?fdata(u.data)+'<br><span class="muted">'+esc(u.descricao.slice(0,50))+'</span>':'<span class="muted">—</span>'}</td><td>${pillStatus(p.status)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum processo.</td></tr>';
+      <td>${u?fdata(u.data)+'<br><span class="muted">'+esc(u.descricao.slice(0,50))+'</span>':'<span class="muted">—</span>'}</td><td>${pillStatus(p.status)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum processo com esses filtros.</td></tr>';
   };
+  const liga={pfS:'status',pfCl:'cliente',pfC:'comarca',pfT:'tribunal',pfSi:'sistema',pfPo:'polo',pfPz:'prazo',pfSA:'semAnd',pfSg:'sigilo',pfNu:'numero',pfD1:'distDe',pfD2:'distAte',pfO:'ordem'};
+  Object.entries(liga).forEach(([id,k])=>{ if($('#'+id)) $('#'+id).onchange=()=>{ PF[k]=$('#'+id).value; pintar(); }; });
+  if($('#pfE')) $('#pfE').onchange=()=>{ PF.etqs=msLer('pfE'); $('#pfE').previousElementSibling.textContent=PF.etqs.length?PF.etqs.length+' selecionada(s)':'Todas'; pintar(); };
+  $('#pfLimpa').onclick=()=>{ Object.assign(PF,PF0(),{busca:PF.busca}); VIEWS.p_processos(); };
   $('#pfB').oninput=()=>{ PF.busca=$('#pfB').value; pintar(); };
-  $('#pfS').onchange=()=>{ PF.status=$('#pfS').value; pintar(); };
-  $('#pfC').onchange=()=>{ PF.comarca=$('#pfC').value; pintar(); };
-  $('#pfSi').onchange=()=>{ PF.sistema=$('#pfSi').value; pintar(); };
-  if($('#pfE')) $('#pfE').onchange=()=>{ PF.etiqueta=$('#pfE').value; pintar(); };
   pintar();
 };
 window.abrirProcesso = id => { S.procAtual=id; S.procAba='dados'; S.view='p_processo'; render(); window.scrollTo(0,0); };
@@ -440,19 +556,101 @@ window.formAndamento = (pid, id) => {
 };
 
 /* =====================================================================
-   AGENDA
+   AGENDA (lista, dia, semana, mês)
    ===================================================================== */
-VIEWS.p_agenda = () => {
+const COR_EV = {prazo:'#c62828', audiencia:'#6a4ce2', impulso:'#b26b00', reuniao:'#1f5f8b', diligencia:'#00897b', outro:'#5f6670'};
+const DIAS_SEM = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const MESES_N = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+Object.assign(AG, {modo: lsGet('fbb_ag_modo','mes'), ref: hoje(), busca:'', proc:''}, AG);
+function agEventos(){
   let E=S.eventos.slice(); if(AG.tipo) E=E.filter(e=>e.tipo===AG.tipo);
-  const pend=E.filter(e=>!e.concluido).sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
-  const h=hoje();
-  const grupos=[['Atrasados',pend.filter(e=>e.data<h),'late'],['Hoje',pend.filter(e=>e.data===h),''],['Próximos 7 dias',pend.filter(e=>e.data>h&&diasEntre(h,e.data)<=7),''],['Mais adiante',pend.filter(e=>diasEntre(h,e.data)>7),'']];
-  const conc=E.filter(e=>e.concluido).sort((a,b)=>b.data.localeCompare(a.data));
+  if(!AG.concluidos) E=E.filter(e=>!e.concluido);
+  if(AG.proc) E=E.filter(e=>e.processo_id===AG.proc || e.cliente_id===AG.proc);
+  if(AG.busca){ const b=AG.busca.toLowerCase(); E=E.filter(e=>{ const p=byId(S.processos,e.processo_id); return (e.titulo+' '+(e.descricao||'')+' '+(e.local||'')+' '+(p?.numero||'')+' '+nomeCli(e.cliente_id||p?.cliente_id)).toLowerCase().includes(b); }); }
+  return E.sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
+}
+const chipEv = e => { const c=COR_EV[e.tipo]||'#5f6670', atras=!e.concluido&&e.data<hoje();
+  return `<div onclick="event.stopPropagation();${pode('agenda','editar')?`formEvento('${e.id}')`:''}" title="${esc(e.titulo)}" style="cursor:pointer;font-size:11.5px;line-height:1.3;padding:2px 5px;margin-top:2px;border-radius:4px;background:${c}1a;border-left:3px solid ${atras?'#c62828':c};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${e.concluido?'text-decoration:line-through;opacity:.6':''}">${e.hora?'<b>'+e.hora.slice(0,5)+'</b> ':''}${esc(e.titulo)}</div>`; };
+const isoDe = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const inicioSemana = iso => { const d=new Date(iso+'T12:00'); d.setDate(d.getDate()-d.getDay()); return isoDe(d); };
+window.agNav = dir => { const d=new Date(AG.ref+'T12:00');
+  if(dir===0) AG.ref=hoje(); else if(AG.modo==='mes'){ d.setDate(1); d.setMonth(d.getMonth()+dir); AG.ref=isoDe(d); } else { d.setDate(d.getDate()+dir*(AG.modo==='semana'?7:1)); AG.ref=isoDe(d); }
+  VIEWS.p_agenda(); };
+window.agModo = m => { AG.modo=m; lsSet('fbb_ag_modo',m); VIEWS.p_agenda(); };
+window.agDia = iso => { AG.ref=iso; AG.modo='dia'; VIEWS.p_agenda(); };
+window.agNovo = iso => { if(pode('agenda','editar')) formEvento(null,{data:iso}); };
+VIEWS.p_agenda = () => {
+  const E=agEventos(), h=hoje(), ref=new Date(AG.ref+'T12:00');
+  let titulo='', corpo='';
+  const porDia = iso => E.filter(e=>e.data===iso);
+  if(AG.modo==='mes'){
+    titulo = MESES_N[ref.getMonth()]+' de '+ref.getFullYear(); titulo=titulo[0].toUpperCase()+titulo.slice(1);
+    const ini=new Date(ref.getFullYear(),ref.getMonth(),1,12); ini.setDate(1-ini.getDay());
+    let cel=''; for(let i=0;i<42;i++){ const d=new Date(ini); d.setDate(ini.getDate()+i); const iso=isoDe(d), fora=d.getMonth()!==ref.getMonth(), ev=porDia(iso);
+      if(i===35 && fora) break;
+      cel+=`<div ondblclick="agNovo('${iso}')" style="min-height:96px;padding:4px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:${fora?'#fafbfc':'#fff'};overflow:hidden">
+        <div style="font-size:12px;font-weight:600;cursor:pointer;${iso===h?'background:#1f5f8b;color:#fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center':fora?'color:#b0b5bc':''}" onclick="agDia('${iso}')">${d.getDate()}</div>
+        ${ev.slice(0,4).map(chipEv).join('')}${ev.length>4?`<div class="muted" style="font-size:11px;cursor:pointer" onclick="agDia('${iso}')">+${ev.length-4} mais</div>`:''}</div>`; }
+    corpo = `<div class="card" style="padding:0;overflow:hidden"><div style="display:grid;grid-template-columns:repeat(7,1fr);border-bottom:1px solid var(--line);background:#f6f7f9">${DIAS_SEM.map(d=>`<div style="padding:6px;font-size:12px;font-weight:600;color:var(--ink2);text-align:center">${d}</div>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr)">${cel}</div></div><p class="muted" style="font-size:12px">Clique no dia para ver o dia inteiro; clique duas vezes num dia para criar um compromisso.</p>`;
+  } else if(AG.modo==='semana'){
+    const ini=inicioSemana(AG.ref), dias=[...Array(7)].map((_,i)=>addDias(ini,i));
+    titulo = fdata(dias[0])+' a '+fdata(dias[6]);
+    corpo = `<div class="card" style="padding:0;overflow:auto"><div style="display:grid;grid-template-columns:repeat(7,minmax(130px,1fr))">${dias.map((iso,i)=>{ const ev=porDia(iso);
+      return `<div style="border-right:1px solid var(--line);min-height:60vh" ondblclick="agNovo('${iso}')"><div style="padding:8px;border-bottom:1px solid var(--line);text-align:center;cursor:pointer;background:${iso===h?'#e8f1f8':'#f6f7f9'}" onclick="agDia('${iso}')"><div style="font-size:12px;color:var(--ink2)">${DIAS_SEM[i]}</div><div style="font-size:20px;font-weight:700;${iso===h?'color:#1f5f8b':''}">${+iso.slice(8)}</div></div><div style="padding:4px">${ev.map(chipEv).join('')||''}</div></div>`; }).join('')}</div></div>`;
+  } else if(AG.modo==='dia'){
+    const ev=porDia(AG.ref); titulo = DIAS_SEM[ref.getDay()]+', '+fdata(AG.ref);
+    const sem=ev.filter(e=>!e.hora), com=ev.filter(e=>e.hora);
+    corpo = `<div class="card">${sem.length?`<h3>Dia todo / sem horário</h3>${sem.map(itemEvento).join('')}`:''}
+      ${com.length?`<h3 style="${sem.length?'margin-top:14px':''}">Com horário</h3>${com.map(itemEvento).join('')}`:''}
+      ${!ev.length?'<div class="empty">Nada neste dia.</div>':''}
+      ${pode('agenda','editar')?`<div style="margin-top:10px"><button class="btn sm pri" onclick="agNovo('${AG.ref}')">+ Compromisso neste dia</button></div>`:''}</div>`;
+  } else {
+    const pend=E.filter(e=>!e.concluido);
+    const grupos=[['Atrasados',pend.filter(e=>e.data<h),'late'],['Hoje',pend.filter(e=>e.data===h),''],['Próximos 7 dias',pend.filter(e=>e.data>h&&diasEntre(h,e.data)<=7),''],['Mais adiante',pend.filter(e=>diasEntre(h,e.data)>7),'']];
+    const conc=E.filter(e=>e.concluido).sort((a,b)=>b.data.localeCompare(a.data));
+    titulo='Lista';
+    corpo = grupos.map(([t,arr,cls])=>arr.length?`<div class="card" style="margin-bottom:14px;${cls?'border-color:#f3c1c1':''}"><h3 class="${cls?'neg':''}">${t} (${arr.length})</h3>${arr.map(itemEvento).join('')}</div>`:'').join('') || '<div class="card empty">Nenhum compromisso pendente.</div>';
+    if(AG.concluidos) corpo+=`<div class="card"><h3>Concluídos (${conc.length})</h3>${conc.slice(0,200).map(itemEvento).join('')||'<div class="empty">Nenhum.</div>'}</div>`;
+  }
+  const procs=S.processos.filter(p=>S.eventos.some(e=>e.processo_id===p.id)).sort((a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)));
+  const nF=(AG.tipo?1:0)+(AG.proc?1:0)+(AG.concluidos?1:0);
   $('#view').innerHTML = `<div class="filters">
-    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()">${v}</button>`).join('')}</div>
-    <span class="grow"></span><label class="chk" style="margin:0"><input type="checkbox" ${AG.concluidos?'checked':''} onchange="AG.concluidos=this.checked;VIEWS.p_agenda()"> Mostrar concluídos</label></div>
-  ${grupos.map(([t,arr,cls])=>arr.length?`<div class="card" style="margin-bottom:14px;${cls?'border-color:#f3c1c1':''}"><h3 class="${cls?'neg':''}">${t} (${arr.length})</h3>${arr.map(itemEvento).join('')}</div>`:'').join('') || '<div class="card empty">Nenhum compromisso pendente.</div>'}
-  ${AG.concluidos?`<div class="card"><h3>Concluídos (${conc.length})</h3>${conc.slice(0,200).map(itemEvento).join('')||'<div class="empty">Nenhum.</div>'}</div>`:''}`;
+    <div class="seg">${[['dia','Dia'],['semana','Semana'],['mes','Mês'],['lista','Lista']].map(([k,v])=>`<button class="${AG.modo===k?'on':''}" onclick="agModo('${k}')">${v}</button>`).join('')}</div>
+    ${AG.modo!=='lista'?`<button class="btn" onclick="agNav(0)">Hoje</button><button class="btn" onclick="agNav(-1)">‹</button><button class="btn" onclick="agNav(1)">›</button>`:''}
+    <b style="font-size:15px">${esc(titulo)}</b><span class="grow"></span>
+    <input id="agB" placeholder="Buscar na agenda..." value="${esc(AG.busca)}" style="min-width:200px">
+    <button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
+  ${caixaFiltros('agenda', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
+    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${v}</button>`).join('')}</div>
+    <select id="agP"><option value="">Todos os processos</option>${procs.map(p=>`<option value="${p.id}" ${AG.proc===p.id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||p.acao||'')}</option>`).join('')}</select>
+    <label class="chk" style="margin:0"><input type="checkbox" ${AG.concluidos?'checked':''} onchange="AG.concluidos=this.checked;VIEWS.p_agenda()"> Mostrar concluídos</label></div></div>`, nF)}
+  ${corpo}`;
+  $('#agP').onchange=()=>{ AG.proc=$('#agP').value; VIEWS.p_agenda(); };
+  let t; $('#agB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ AG.busca=$('#agB').value; VIEWS.p_agenda(); const n=$('#agB'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+};
+/* Google Agenda: link para um compromisso e arquivo .ics com todos */
+function googleLink(e){
+  const p=byId(S.processos,e.processo_id), d=e.data.replace(/-/g,'');
+  let dates; if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number); const fim=new Date(2000,0,1,hh+1,mm); dates=`${d}T${e.hora.slice(0,5).replace(':','')}00/${d}T${String(fim.getHours()).padStart(2,'0')}${String(fim.getMinutes()).padStart(2,'0')}00`; }
+  else { dates=`${d}/${addDias(e.data,1).replace(/-/g,'')}`; }
+  const det=[TIPOS_EV[e.tipo], p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', e.descricao||''].filter(Boolean).join('\n');
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(e.titulo)+'&dates='+dates+'&ctz=America/Sao_Paulo&details='+encodeURIComponent(det)+(e.local?'&location='+encodeURIComponent(e.local):'');
+}
+window.exportarIcs = () => {
+  const E=agEventos().filter(e=>!e.concluido); if(!E.length){ toast('Nada para exportar com esses filtros.'); return; }
+  const escI=s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\n/g,'\\n');
+  const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const linhas=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Financas BB//Agenda//PT','CALSCALE:GREGORIAN','X-WR-TIMEZONE:America/Sao_Paulo'];
+  E.forEach(e=>{ const p=byId(S.processos,e.processo_id), d=e.data.replace(/-/g,'');
+    linhas.push('BEGIN:VEVENT','UID:'+e.id+'@financas-bb','DTSTAMP:'+stamp);
+    if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number), fim=new Date(2000,0,1,hh+1,mm); linhas.push('DTSTART;TZID=America/Sao_Paulo:'+d+'T'+e.hora.slice(0,5).replace(':','')+'00','DTEND;TZID=America/Sao_Paulo:'+d+'T'+String(fim.getHours()).padStart(2,'0')+String(fim.getMinutes()).padStart(2,'0')+'00'); }
+    else linhas.push('DTSTART;VALUE=DATE:'+d,'DTEND;VALUE=DATE:'+addDias(e.data,1).replace(/-/g,''));
+    linhas.push('SUMMARY:'+escI((TIPOS_EV[e.tipo]?TIPOS_EV[e.tipo]+': ':'')+e.titulo), 'DESCRIPTION:'+escI([p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', e.descricao].filter(Boolean).join('\n')));
+    if(e.local) linhas.push('LOCATION:'+escI(e.local));
+    linhas.push('END:VEVENT'); });
+  linhas.push('END:VCALENDAR');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([linhas.join('\r\n')],{type:'text/calendar'})); a.download='agenda-financas-bb.ics'; a.click();
+  toast(E.length+' compromisso(s) exportado(s). No Google Agenda: Configurações › Importar.');
 };
 window.concluirEvento = async (id, ok) => {
   const e=byId(S.eventos,id); const upd={concluido:ok, concluido_em: ok?new Date().toISOString():null};
@@ -477,7 +675,7 @@ window.formEvento = (id, pre={}) => {
     <label class="f s2"><span>Local / link</span><input id="eLoc" value="${esc(e.local||'')}"></label>
     <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3">${esc(e.descricao||'')}</textarea></label>
   </div><div class="err" id="eErr"></div>
-  <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="eOk">Salvar</button></div>`);
+  <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}${id?`<a class="btn" target="_blank" rel="noopener" href="${googleLink(e)}" ${id&&pode('agenda','excluir')?'':'style="margin-right:auto"'}>Adicionar ao Google Agenda</a>`:''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="eOk">Salvar</button></div>`);
   if(!id) $('#eCalc').onclick=()=>{ const n=Number($('#eDU').value); if(!(n>0)) return; const r=somarDiasUteis($('#eBase').value,n); $('#eData').value=r; $('#eCalcR').textContent='→ '+fdata(r); };
   $('#eOk').onclick = async () => {
     const pid=$('#eProc').value||null, pr=byId(S.processos,pid);
