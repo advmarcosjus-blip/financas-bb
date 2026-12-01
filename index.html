@@ -336,7 +336,10 @@ async function semearCategorias(){
 /* filtros por escopo */
 const contasE = () => S.contas.filter(c=>c.escopo===S.escopo);
 const catsE = (tipo) => S.categorias.filter(c=>c.escopo===S.escopo && (!tipo||c.tipo===tipo)).sort((a,b)=>a.nome.localeCompare(b.nome));
-const lancE = () => S.lanc.filter(l=>l.escopo===S.escopo);
+const escConta = id => byId(S.contas,id)?.escopo;
+const entreAreas = l => l.tipo==='transferencia' && l.conta_destino_id && escConta(l.conta_destino_id) && escConta(l.conta_destino_id)!==l.escopo;
+const lancE = () => S.lanc.filter(l=>l.escopo===S.escopo || (entreAreas(l) && escConta(l.conta_destino_id)===S.escopo));
+const nomeContaA = id => { const c=byId(S.contas,id); return c ? c.nome+(c.escopo!==S.escopo?` (${c.escopo==='pessoal'?'Pessoal':'Escritório'})`:'') : ''; };
 const byId = (arr,id) => arr.find(x=>x.id===id);
 const nomeCat = id => byId(S.categorias,id)?.nome || 'Sem categoria';
 const nomeConta = id => byId(S.contas,id)?.nome || '';
@@ -503,8 +506,8 @@ function tabelaLanc(L){
   return `<table><thead><tr><th>Data</th><th>Descrição</th><th>Favorecido</th><th>Categoria</th><th>Conta</th><th>Vencimento</th><th>Situação</th><th class="num">Valor</th><th class="no-print"></th></tr></thead><tbody>
   ${L.map(l=>{ const st=statusL(l); const sinal=l.tipo==='receita'?'':l.tipo==='despesa'?'−':'⇄ ';
     return `<tr style="cursor:pointer" ondblclick="formLanc('${l.id}')"><td>${fdata(l.data)}</td><td><a style="cursor:pointer;color:inherit" onclick="formLanc('${l.id}')">${esc(l.descricao)}</a>${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}${l.cliente_id?`<br><span class="muted">${esc(nomeCli(l.cliente_id))}</span>`:''}</td><td>${esc(nomeFav(l.favorecido_id))}</td>
-    <td>${l.tipo==='transferencia'?'<span class="muted">Transferência</span>':esc(nomeCat(l.categoria_id))}</td>
-    <td>${esc(nomeConta(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeConta(l.conta_destino_id)):''}</td>
+    <td>${l.tipo==='transferencia'?`<span class="muted">${entreAreas(l)?'Entre Pessoal e Escritório':'Transferência'}</span>`:esc(nomeCat(l.categoria_id))}</td>
+    <td>${esc(nomeContaA(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeContaA(l.conta_destino_id)):''}</td>
     <td>${fdata(l.vencimento)}</td><td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transferência':st.t}</span></td>
     <td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td>
     <td class="num no-print">${!l.pago?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}
@@ -799,7 +802,7 @@ function relDados(RF=FILTROS.rel){
   const [de,ate]=periodoPreset(RF.preset, RF); RF.de=de; RF.ate=ate;
   const ref = l => RF.regime==='caixa' ? (l.pago?(l.data_pagamento||l.data):null) : RF.regime==='vencimento' ? (l.vencimento||l.data) : l.data;
   const escs = RF.escopo==='ambos' ? ['pessoal','escritorio'] : [S.escopo];
-  let L = S.lanc.filter(l=>escs.includes(l.escopo));
+  let L = S.lanc.filter(l=>escs.includes(l.escopo) || (entreAreas(l) && escs.includes(escConta(l.conta_destino_id))));
   if(!RF.transf) L=L.filter(l=>l.tipo!=='transferencia');
   L = L.filter(l=>{ const d=ref(l); return d && d>=de && d<=ate; });
   if(RF.tipo) L=L.filter(l=>l.tipo===RF.tipo);
@@ -979,7 +982,7 @@ function relTabela(L,ref,ambos){
   ${L.map(l=>{ const st=statusL(l); const p=byId(S.processos,l.processo_id); const sinal=l.tipo==='despesa'?'−':l.tipo==='transferencia'?'⇄ ':'';
     return `<tr style="cursor:pointer" onclick="formLanc('${l.id}')"><td>${fdata(l.data)}</td><td>${fdata(l.vencimento)}</td><td>${fdata(l.data_pagamento)}</td>${ambos?`<td>${l.escopo==='pessoal'?'Pessoal':'Escritório'}</td>`:''}
     <td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}${l.cliente_id?`<br><span class="muted">${esc(nomeCli(l.cliente_id))}${p?' · '+esc(p.numero||''):''}</span>`:''}</td>
-    <td>${esc(nomeFav(l.favorecido_id))}</td><td>${l.tipo==='transferencia'?'<span class="muted">Transferência</span>':esc(nomeCat(l.categoria_id))}</td><td>${esc(nomeConta(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeConta(l.conta_destino_id)):''}</td>
+    <td>${esc(nomeFav(l.favorecido_id))}</td><td>${l.tipo==='transferencia'?'<span class="muted">Transferência</span>':esc(nomeCat(l.categoria_id))}</td><td>${esc(nomeContaA(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeContaA(l.conta_destino_id)):''}</td>
     <td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transf.':st.t}</span></td><td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td></tr>`; }).join('')}</tbody></table>`;
 }
 window.relLimpar=(ctx='rel')=>{ Object.assign(FILTROS[ctx],{preset:'mes',regime:'competencia',escopo:'atual',tipo:'',sit:'',cats:[],contas:[],favs:[],clis:[],nat:'',busca:'',transf:ctx==='lanc'}); render(); };
@@ -1041,6 +1044,7 @@ window.formLanc = (id, pre={}) => {
   const l = ed || Object.assign({tipo:'despesa',descricao:'',valor:'',data:hoje(),vencimento:'',pago:false,conta_id:'',conta_destino_id:'',categoria_id:'',cliente_id:'',processo_id:'',natureza_honorario:'',reembolsavel:false,obs:''}, pre);
   const isEsc = S.escopo==='escritorio';
   const optContas = (sel) => contasE().filter(c=>c.ativo||c.id===sel).map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.nome)}${c.tipo==='cartao'?' (cartão)':''}</option>`).join('');
+  const optTodas = (sel) => [S.escopo, S.escopo==='pessoal'?'escritorio':'pessoal'].map(e=>`<optgroup label="${e==='pessoal'?'Pessoal':'Escritório'}">${S.contas.filter(c=>c.escopo===e&&(c.ativo||c.id===sel)).map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.nome)}${c.tipo==='cartao'?' (cartão)':''}</option>`).join('')}</optgroup>`).join('');
   abrirModal(`<h3>${ed?'Editar':'Novo'} lançamento</h3>
   <div class="seg" style="margin-bottom:14px" id="lTipoSeg">${['despesa','receita','transferencia'].map(t=>`<button data-t="${t}" class="${l.tipo===t?'on':''}">${{despesa:'Despesa',receita:'Receita',transferencia:'Transferência'}[t]}</button>`).join('')}</div>
   <div class="fgrid">
@@ -1049,7 +1053,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f"><span>Valor (R$)</span><input id="lValor" type="number" step="0.01" min="0" value="${l.valor}"></label>
     <label class="f"><span id="lDataLbl">Data</span><input id="lData" type="date" min="2000-01-01" max="2100-12-31" value="${l.data}"></label>
     <label class="f"><span id="lContaLbl">Conta</span><select id="lConta"><option value="">—</option>${optContas(l.conta_id)}</select></label>
-    <label class="f" id="wDestino"><span>Conta de destino</span><select id="lDestino"><option value="">—</option>${optContas(l.conta_destino_id)}</select></label>
+    <label class="f" id="wDestino"><span>Conta de destino</span><select id="lDestino"><option value="">—</option>${optTodas(l.conta_destino_id)}</select></label>
     <label class="f" id="wCat"><span>Categoria</span><select id="lCat"></select></label>
     <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" min="2000-01-01" max="2100-12-31" value="${l.vencimento||''}"></label>
     <label class="chk s2" id="wPago"><input type="checkbox" id="lPago" ${l.pago?'checked':''}> <span id="lPagoLbl">Já foi pago</span></label>
@@ -1073,6 +1077,7 @@ window.formLanc = (id, pre={}) => {
     const tr=tipo==='transferencia';
     $('#wDestino').classList.toggle('hidden',!tr); $('#wCat').classList.toggle('hidden',tr); $('#wVenc').classList.toggle('hidden',tr); $('#wPago').classList.toggle('hidden',tr);
     $('#lContaLbl').textContent = tr?'Conta de origem':'Conta';
+    { const sel=$('#lConta').value||l.conta_id; $('#lConta').innerHTML='<option value="">—</option>'+(tr?optTodas(sel):optContas(sel)); }
     $('#lPagoLbl').textContent = tipo==='receita'?'Já foi recebido':'Já foi pago';
     $('#wFav').classList.toggle('hidden',tr); $('#lFavLbl').textContent = tipo==='receita'?'Recebido de':'Pago a';
     const cat=$('#lCat').value||l.categoria_id;
@@ -1111,7 +1116,7 @@ window.formLanc = (id, pre={}) => {
     if(tipo==='transferencia' && (!conta || !$('#lDestino').value || conta===$('#lDestino').value)){ $('#lErr2').textContent='Escolha contas de origem e destino diferentes.'; return; }
     let pago = tipo==='transferencia' || ehCartao ? true : $('#lPago').checked;
     const venc = tipo==='transferencia' ? data : ehCartao ? vencFatura(cartao, mesFatura(cartao,data)) : ($('#lVenc').value || data);
-    const base = {escopo:S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(ed?.data_pagamento||(ehCartao||tipo==='transferencia'?data:hoje())):null,
+    const base = {escopo:tipo==='transferencia'?(escConta(conta)||S.escopo):S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(ed?.data_pagamento||(ehCartao||tipo==='transferencia'?data:hoje())):null,
       conta_id:conta,conta_destino_id:tipo==='transferencia'?$('#lDestino').value:null,categoria_id:tipo==='transferencia'?null:($('#lCat').value||null),
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
@@ -1199,6 +1204,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=10"></script>
+<script src="processos.js?v=11"></script>
 </body>
 </html>
