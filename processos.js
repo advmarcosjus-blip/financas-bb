@@ -485,8 +485,8 @@ VIEWS.p_documentos = () => {
   </div>
   <div class="card" style="margin-top:14px"><div class="row"><span class="grow" id="dResumo" class="muted"></span>
     <label class="chk" style="margin:0 12px 0 0" id="dLancW"><input type="checkbox" id="dLanc" checked> Lançar honorários do contrato no financeiro</label>
-    <button class="btn hidden" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
-    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Cada documento sai num arquivo Word separado, idêntico ao modelo. Para PDF, abra no Word e use Salvar como PDF; a conversão automática fiel está em preparação.</p><div class="err" id="dErr"></div></div>`;
+    <button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Cada documento sai num arquivo Word separado, idêntico ao modelo. O PDF é convertido pelo próprio Word on-line, no seu OneDrive; na primeira vez a Microsoft pede login e autorização.</p><div class="err" id="dErr"></div></div>`;
   let cli=null;
   const setCli=c=>{ cli=c; const info=$('#dCliInfo');
     if(!c){ info.textContent=''; $('#dProc').innerHTML='<option value="">—</option>'; return; }
@@ -561,9 +561,8 @@ VIEWS.p_documentos = () => {
     const ids=[...document.querySelectorAll('input[name=dDoc]:checked')].map(i=>i.value); const ctr=document.querySelector('input[name=dCtr]:checked')?.value; if(ctr) ids.push(ctr);
     if(!ids.length){ $('#dErr').textContent='Escolha pelo menos um documento.'; return; }
     if(ctr && d.itens && !d.itens.length && ctrTags.has('itens')){ $('#dErr').textContent='Inclua pelo menos um item de honorários.'; return; }
-    const janela = modoPdf ? window.open('','_blank') : null;
-    if(modoPdf && !janela){ $('#dErr').textContent='O navegador bloqueou a janela do PDF. Permita pop-ups para este site.'; return; }
-    if(janela){ janela.document.write('<p style="font-family:sans-serif;padding:20px">Gerando PDF...</p>'); }
+    let token=null;
+    if(modoPdf){ try{ token=await tokenMicrosoft(); }catch(e){ $('#dErr').textContent='Login da Microsoft não concluído: '+(e.message||e); return; } }
     const arquivos=[];
     for(const id of ids){
       const m=byId(S.modelos,id);
@@ -572,7 +571,12 @@ VIEWS.p_documentos = () => {
       const blob=doc.getZip().generate({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
       arquivos.push({nome:`${m.nome} - ${cli.nome}`.replace(/[\\/:*?"<>|]/g,'-'), blob});
     }
-    if(modoPdf) await abrirPdf(janela, arquivos);
+    if(modoPdf){
+      $('#dPdf').disabled=true; $('#dPdf').textContent='Convertendo...';
+      try{ for(const a of arquivos){ const pdf=await converterPdf(token,a.blob); baixarBlob(pdf,a.nome+'.pdf'); } }
+      catch(e){ $('#dErr').textContent='Falha ao converter no OneDrive: '+(e.message||e); }
+      finally{ $('#dPdf').disabled=false; $('#dPdf').textContent='Baixar PDF'; }
+    }
     else arquivos.forEach((a,i)=>setTimeout(()=>baixarBlob(a.blob,a.nome+'.docx'),i*400));
     if(ctr){ await registrarContrato(byId(S.modelos,ctr), d); }
     toast(arquivos.length+' documento(s) gerado(s).');
@@ -720,3 +724,39 @@ window.formMembro = id => {
   };
   if(id) $('#uDel').onclick=()=>confirmar('Remover este usuário? Ele perde o acesso imediatamente. O que ele cadastrou continua no sistema.', async()=>{ await q(sb.from('membros').delete().eq('id',id)); S.membros=S.membros.filter(x=>x.id!==id); render(); });
 };
+
+
+/* =====================================================================
+   PDF FIEL: conversão pelo Word on-line (Microsoft Graph / OneDrive)
+   ===================================================================== */
+const MS_CLIENT_ID = 'cc0c49e0-18b7-4bae-91bc-e74a3bed313a';
+const MS_SCOPES = ['Files.ReadWrite.AppFolder'];
+let msalApp = null;
+function msalInst(){
+  if(!msalApp){
+    const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+    msalApp = new msal.PublicClientApplication({ auth:{ clientId:MS_CLIENT_ID, authority:'https://login.microsoftonline.com/common', redirectUri: base+'redirect.html' }, cache:{ cacheLocation:'localStorage' } });
+  }
+  return msalApp;
+}
+async function tokenMicrosoft(){
+  const app = msalInst();
+  const conta = app.getAllAccounts()[0];
+  if(conta){ try{ return (await app.acquireTokenSilent({scopes:MS_SCOPES, account:conta})).accessToken; }catch(e){} }
+  const r = await app.loginPopup({scopes:MS_SCOPES, prompt:'select_account'});
+  return (await app.acquireTokenSilent({scopes:MS_SCOPES, account:r.account})).accessToken;
+}
+async function converterPdf(token, blob){
+  const nome = 'conv_'+uuid()+'.docx';
+  const H = {Authorization:'Bearer '+token};
+  const up = await fetch(`https://graph.microsoft.com/v1.0/me/drive/special/approot:/${nome}:/content`, {method:'PUT', headers:{...H,'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}, body:blob});
+  if(!up.ok) throw new Error('envio '+up.status+' '+(await up.text()).slice(0,160));
+  const item = await up.json();
+  try{
+    const r = await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${item.id}/content?format=pdf`, {headers:H});
+    if(!r.ok) throw new Error('conversão '+r.status+' '+(await r.text()).slice(0,160));
+    return await r.blob();
+  } finally {
+    fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${item.id}`, {method:'DELETE', headers:H}).catch(()=>{});
+  }
+}
