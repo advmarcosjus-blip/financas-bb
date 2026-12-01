@@ -1,5 +1,5 @@
 /* =====================================================================
-   GESTÃO DE PROCESSOS · Finanças B&B
+   GESTÃO DE PROCESSOS · Barbosa e Biondi Advogados
    Clientes (cadastro único), processos, andamentos, agenda e documentos.
    ===================================================================== */
 
@@ -640,7 +640,7 @@ window.exportarIcs = () => {
   const E=agEventos().filter(e=>!e.concluido); if(!E.length){ toast('Nada para exportar com esses filtros.'); return; }
   const escI=s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\n/g,'\\n');
   const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
-  const linhas=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Financas BB//Agenda//PT','CALSCALE:GREGORIAN','X-WR-TIMEZONE:America/Sao_Paulo'];
+  const linhas=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Barbosa e Biondi Advogados//Agenda//PT','CALSCALE:GREGORIAN','X-WR-TIMEZONE:America/Sao_Paulo'];
   E.forEach(e=>{ const p=byId(S.processos,e.processo_id), d=e.data.replace(/-/g,'');
     linhas.push('BEGIN:VEVENT','UID:'+e.id+'@financas-bb','DTSTAMP:'+stamp);
     if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number), fim=new Date(2000,0,1,hh+1,mm); linhas.push('DTSTART;TZID=America/Sao_Paulo:'+d+'T'+e.hora.slice(0,5).replace(':','')+'00','DTEND;TZID=America/Sao_Paulo:'+d+'T'+String(fim.getHours()).padStart(2,'0')+String(fim.getMinutes()).padStart(2,'0')+'00'); }

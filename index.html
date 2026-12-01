@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Finanças B&amp;B</title>
+<title>Barbosa e Biondi Advogados</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#10284f">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -15,11 +17,11 @@
 <style>
 :root{
   --bg:#f4f5f7; --surface:#fff; --line:#e3e5e9; --ink:#191919; --ink2:#5f6670; --ink3:#8a9099;
-  --side:#14213d; --side-ink:#c9d1e0; --accent:#257de0; --accent-soft:#e8f1fc;
+  --side:#10284f; --side-ink:#c9d1e0; --accent:#257de0; --accent-soft:#e8f1fc;
   --rec:#257de0; --desp:#f47230; --ok:#0a7d24; --warn:#b26b00; --bad:#c62828;
   --radius:10px;
 }
-body.esc-escritorio{ --accent:#7a2335; --accent-soft:#f6e9ec; }
+body.esc-escritorio{ --accent:#173b7d; --accent-soft:#e7ecf5; }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
@@ -27,10 +29,22 @@ button,input,select,textarea{font:inherit;color:inherit}
 .hidden{display:none!important}
 
 /* login */
-#login{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
-.login-box{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:32px;width:100%;max-width:380px}
-.login-box h1{margin:0 0 4px;font-size:22px}
-.login-box p{margin:0 0 20px;color:var(--ink2)}
+#login{min-height:100%;display:grid;grid-template-columns:1.1fr 1fr;background:#fff}
+.login-marca{background:linear-gradient(150deg,#10284f 0%,#173b7d 60%,#435c79 100%);color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:48px 56px;position:relative;overflow:hidden}
+.login-marca .simb{position:absolute;right:-60px;bottom:-40px;width:360px;opacity:.10;filter:brightness(0) invert(1)}
+.login-marca .lm-top img{height:56px;filter:brightness(0) invert(1)}
+.login-marca h2{font-size:30px;font-weight:300;line-height:1.25;margin:0 0 12px;max-width:420px}
+.login-marca p{color:#c9d4e8;margin:0;max-width:420px;line-height:1.5}
+.login-marca .rod{font-size:12px;color:#9fb0cc}
+.login-lado{display:flex;align-items:center;justify-content:center;padding:32px}
+.login-box{width:100%;max-width:360px}
+.login-box .logo{height:62px;margin-bottom:26px}
+.login-box h1{margin:0 0 4px;font-size:21px;color:#173b7d;font-weight:600}
+.login-box p{margin:0 0 22px;color:var(--ink2)}
+.login-box .btn.pri{background:#173b7d;border-color:#173b7d}
+@media (max-width:820px){ #login{grid-template-columns:1fr} .login-marca{display:none} }
+.brand{display:flex;align-items:center;gap:10px}
+.brand img{width:30px;filter:brightness(0) invert(1);opacity:.92}
 
 /* layout */
 #app{display:grid;grid-template-columns:230px 1fr;min-height:100%}
@@ -40,7 +54,7 @@ aside{background:var(--side);color:var(--side-ink);padding:18px 12px;display:fle
 .area-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 4px 10px}
 .area-switch button{border:1px solid rgba(255,255,255,.18);background:none;color:var(--side-ink);padding:9px 4px;border-radius:8px;cursor:pointer;font-size:13.5px;font-weight:600}
 .area-switch button.on{background:var(--accent);border-color:var(--accent);color:#fff}
-body.area-proc{ --accent:#1f5f8b; --accent-soft:#e6f0f7; }
+body.area-proc{ --accent:#173b7d; --accent-soft:#e7ecf5; }
 .escopo-switch{display:grid;grid-template-columns:1fr 1fr;background:rgba(255,255,255,.08);border-radius:8px;padding:3px;margin:0 4px 14px}
 .escopo-switch button{border:0;background:none;color:var(--side-ink);padding:7px 4px;border-radius:6px;cursor:pointer;font-size:13px}
 .escopo-switch button.on{background:#fff;color:var(--side);font-weight:600}
@@ -147,9 +161,16 @@ details.ms[open] summary{border-color:var(--accent)}
 
 <!-- LOGIN -->
 <div id="login" class="hidden">
-  <div class="login-box">
-    <h1>Finanças B&amp;B</h1>
-    <p>Gestão financeira pessoal e do escritório</p>
+  <div class="login-marca">
+    <div class="lm-top"><img src="logo.png" alt="Barbosa & Biondi Advogados"></div>
+    <div><h2>Gestão do escritório em um só lugar</h2><p>Clientes, processos, prazos, documentos e financeiro do Barbosa &amp; Biondi Advogados.</p></div>
+    <div class="rod">Rua Safira, n.º 64, Vale dos Diamantes · Diamantina/MG</div>
+    <img class="simb" src="simbolo.png" alt="">
+  </div>
+  <div class="login-lado"><div class="login-box">
+    <img class="logo" src="logo.png" alt="Barbosa & Biondi Advogados">
+    <h1>Acesso ao sistema</h1>
+    <p>Entre com seu e-mail e senha.</p>
     <form id="loginForm">
       <label class="f"><span>E-mail</span><input type="email" id="lEmail" required autocomplete="email"></label>
       <label class="f"><span>Senha</span><input type="password" id="lSenha" required minlength="6" autocomplete="current-password"></label>
@@ -157,13 +178,13 @@ details.ms[open] summary{border-color:var(--accent)}
       <div class="err" id="lErr"></div>
       <p style="margin:16px 0 0;font-size:13px;text-align:center"><a href="#" id="lToggle">Criar conta</a></p>
     </form>
-  </div>
+  </div></div>
 </div>
 
 <!-- APP -->
 <div id="app" class="hidden">
   <aside>
-    <div class="brand">Finanças B&amp;B<small>Barbosa &amp; Biondi</small></div>
+    <div class="brand"><img src="simbolo.png" alt=""><div>Barbosa &amp; Biondi<small>Advogados</small></div></div>
     <div class="area-switch">
       <button data-area="fin">Financeiro</button>
       <button data-area="proc">Processos</button>
@@ -1102,7 +1123,7 @@ window.exportarRelatorio = (ctx='rel') => {
   const RF=FILTROS[ctx]; const {L,ref,de,ate} = relDados(RF);
   const wb=XLSX.utils.book_new();
   const sum=t=>L.filter(l=>l.tipo===t).reduce((s,l)=>s+Number(l.valor),0);
-  const res=[['Relatório Finanças B&B'],['Filtros', relResumoTexto(de,ate,RF)],['Gerado em', new Date().toLocaleString('pt-BR')],[],['Receitas',sum('receita')],['Despesas',sum('despesa')],['Resultado',sum('receita')-sum('despesa')],['Em aberto',L.filter(l=>!l.pago&&l.tipo!=='transferencia').reduce((s,l)=>s+Number(l.valor),0)],['Lançamentos',L.length]];
+  const res=[['Relatório Barbosa e Biondi Advogados'],['Filtros', relResumoTexto(de,ate,RF)],['Gerado em', new Date().toLocaleString('pt-BR')],[],['Receitas',sum('receita')],['Despesas',sum('despesa')],['Resultado',sum('receita')-sum('despesa')],['Em aberto',L.filter(l=>!l.pago&&l.tipo!=='transferencia').reduce((s,l)=>s+Number(l.valor),0)],['Lançamentos',L.length]];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(res), 'Resumo');
   const tb=ctx==='rel'&&$('#tblAgr'); if(tb) XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(tb,{raw:false}), RF.agrupar==='dre'?'DRE':'Por '+AGR[RF.agrupar].slice(0,24).replace(/[\/\\?*\[\]:]/g,'-'));
   const rows=L.map(l=>({Data:fdata(l.data),Vencimento:fdata(l.vencimento),Pagamento:fdata(l.data_pagamento),Área:l.escopo==='pessoal'?'Pessoal':'Escritório',Tipo:l.tipo,Descrição:l.descricao+(l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:''),Favorecido:nomeFav(l.favorecido_id),Cliente:nomeCli(l.cliente_id),Processo:byId(S.processos,l.processo_id)?.numero||'',Honorário:NAT[l.natureza_honorario]||'',Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Situação:l.tipo==='transferencia'?'Transferência':statusL(l).t,'Valor previsto':l.valor_original!=null?Number(l.valor_original):'',Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),Observações:l.obs&&!l.obs.startsWith('fatura:')?l.obs:''}));
@@ -1316,6 +1337,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=12"></script>
+<script src="processos.js?v=13"></script>
 </body>
 </html>
