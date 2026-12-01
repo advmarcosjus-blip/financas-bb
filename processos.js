@@ -759,9 +759,12 @@ window.formEvento = (id, pre={}) => {
 const modeloCache = {};
 async function baixarModelo(m){
   if(modeloCache[m.id]) return modeloCache[m.id];
-  const { data, error } = await sb.storage.from('modelos').download(m.arquivo);
+  // URL assinada + no-store: evita receber versão antiga do modelo guardada em cache
+  const { data, error } = await sb.storage.from('modelos').createSignedUrl(m.arquivo, 120);
   if(error){ toast('Erro ao baixar modelo: '+error.message); throw error; }
-  const buf = await data.arrayBuffer(); modeloCache[m.id]=buf; return buf;
+  const r = await fetch(data.signedUrl+'&v='+Date.now(), {cache:'no-store'});
+  if(!r.ok){ toast('Erro ao baixar modelo ('+r.status+').'); throw new Error('download '+r.status); }
+  const buf = await r.arrayBuffer(); modeloCache[m.id]=buf; return buf;
 }
 function tagsDoModelo(buf){
   const zip=new PizZip(buf); const tags=new Set();
