@@ -333,7 +333,7 @@ VIEWS.p_processo = () => {
       ${campo('Número', p.numero?`<b>${esc(p.numero)}</b> <button class="btn sm" onclick="copiar('${esc(p.numero)}')">Copiar</button>${inval?' <span class="pill late">dígito verificador não confere</span>':''}`:'<span class="muted">sem número (aguardando distribuição)</span>')}
       ${campo('Cliente', c?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.id}')">${esc(c.nome)}</a>`:'')}
       ${campo('Polo do cliente', esc(p.polo||''))}${campo('Parte contrária', esc(p.parte_contraria||''))}
-      ${campo('Ação / classe', esc(p.acao||''))}${campo('Sistema', esc(p.sistema||'') + (LINK_SISTEMA[p.sistema]?` <a class="btn sm" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}">Abrir ${esc(p.sistema)}</a>`:''))}
+      ${campo('Ação / classe', esc(p.acao||''))}${campo('Sistema', esc(p.sistema||'') + (LINK_SISTEMA[p.sistema]?` <a class="btn sm" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir no ${esc(p.sistema)}${p.numero?' (copia o número)':''}</a>`:''))}
       ${campo('Tribunal', esc(p.tribunal||''))}${campo('Comarca', esc(p.comarca||''))}${campo('Juízo / vara', esc(p.vara||''))}
       ${campo('Distribuição', fdata(p.distribuicao))}${campo('Valor da causa', p.valor_causa?brl(p.valor_causa):'')}
       ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Etiquetas', (p.etiquetas||[]).map(e=>`<span class="pill neu">${esc(e)}</span>`).join(' '))}
