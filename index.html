@@ -430,7 +430,8 @@ const favsE = () => S.favorecidos.filter(f=>f.escopo===S.escopo).sort((a,b)=>a.n
 const dataValida = d => !!d && d >= '2000-01-01' && d <= '2100-12-31';
 
 function saldoConta(c){
-  let s = Number(c.saldo_inicial)||0;
+  // no cartão, o saldo inicial é o limite já usado (vale digitado positivo ou negativo)
+  let s = c.tipo==='cartao' ? -Math.abs(Number(c.saldo_inicial)||0) : (Number(c.saldo_inicial)||0);
   for(const l of S.lanc){
     // compra no cartão entra no limite usado na hora, mesmo antes de a fatura ser paga
     if(!l.pago && !(l.tipo!=='transferencia' && l.conta_id===c.id && c.tipo==='cartao')) continue;
@@ -1285,7 +1286,7 @@ window.formConta = id => {
     <label class="f"><span>Dia de vencimento</span><input id="ctVenc" type="number" min="1" max="31" value="${c.dia_vencimento??''}"></label></div>
   <label class="chk s2"><input type="checkbox" id="ctAtivo" ${c.ativo?'checked':''}> Conta ativa</label></div>
   <div class="modal-actions">${id?'<button class="btn danger" id="ctDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="ctOk">Salvar</button></div>`);
-  const tg=()=>{ const cart=$('#ctTipo').value==='cartao'; $('#ctCartao').classList.toggle('hidden',!cart); $('#ctSaldoLbl').textContent=cart?'Saldo inicial (fatura em aberto, negativo)':'Saldo inicial'; }; $('#ctTipo').onchange=tg; tg();
+  const tg=()=>{ const cart=$('#ctTipo').value==='cartao'; $('#ctCartao').classList.toggle('hidden',!cart); $('#ctSaldoLbl').textContent=cart?'Limite já usado hoje (faturas em aberto)':'Saldo inicial'; }; $('#ctTipo').onchange=tg; tg();
   $('#ctOk').onclick = async()=>{
     const cart=$('#ctTipo').value==='cartao';
     const row={escopo:S.escopo,nome:$('#ctNome').value.trim(),tipo:$('#ctTipo').value,saldo_inicial:Number($('#ctSaldo').value)||0,limite:cart&&$('#ctLim').value?Number($('#ctLim').value):null,dia_fechamento:cart&&$('#ctFech').value?Number($('#ctFech').value):null,dia_vencimento:cart&&$('#ctVenc').value?Number($('#ctVenc').value):null,ativo:$('#ctAtivo').checked};
