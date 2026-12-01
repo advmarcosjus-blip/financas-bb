@@ -808,8 +808,16 @@ VIEWS.p_documentos = () => {
     ${Object.entries(cats).map(([k,t])=>{ const M=S.modelos.filter(m=>m.categoria===k && (k!=='contrato'||pode('contratos','gerar'))); return M.length?`<div class="muted" style="font-size:12px;text-transform:uppercase;margin:8px 0 4px">${t}</div>`+M.map(m=>`<label class="chk"><input type="${k==='contrato'?'radio':'checkbox'}" name="${k==='contrato'?'dCtr':'dDoc'}" value="${m.id}"> ${esc(m.nome)}</label>`).join(''):''; }).join('')}
     ${S.modelos.some(m=>m.categoria==='contrato')&&pode('contratos','gerar')?`<label class="chk"><input type="radio" name="dCtr" value="" checked> Nenhum contrato</label>`:''}
   </div>
+  <div><div class="card hidden" id="dProcBox" style="margin-bottom:14px"><h3>Procuração</h3>
+    <div class="seg" style="margin-bottom:10px"><button type="button" data-pt="geral" class="on">Geral</button><button type="button" data-pt="especifica">Específica (poderes especiais)</button></div>
+    <div id="dPEsp" class="hidden">
+      <label class="chk" id="dPVincW"><input type="checkbox" id="dPVinc"> Vinculada ao processo escolhido</label>
+      <label class="f"><span id="dPFinL">Finalidade</span><textarea id="dPFin" rows="2" placeholder="Ex.: ajuizar ação de divórcio em face de Fulano de Tal"></textarea></label>
+    </div>
+    <div class="muted" style="font-size:12.5px;background:#fafbfc;border-radius:8px;padding:8px 10px">No documento: "O <b>objeto</b> desta procuração é <span id="dPPrev"></span>"</div>
+    <div class="err" id="dPErr"></div></div>
   <div class="card" id="dCtrBox"><h3>3. Dados do contrato</h3><div class="muted">Escolha um contrato à esquerda para preencher valores e condições.</div></div>
-  </div>
+  </div></div>
   <div class="card" style="margin-top:14px"><div class="row"><span class="grow" id="dResumo" class="muted"></span>
     <label class="chk" style="margin:0 12px 0 0" id="dLancW"><input type="checkbox" id="dLanc" checked> Lançar honorários do contrato no financeiro</label>
     <button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
@@ -824,10 +832,35 @@ VIEWS.p_documentos = () => {
     const repInfo = precisaRep(c) ? (rep ? `<div style="margin-top:4px;color:#8a6500"><b>${(c.tipo||'PF')==='PJ'?'Pessoa jurídica':'Cliente '+(c.incapaz?'incapaz':'menor ('+idadeDe(c.nascimento)+' anos)')}</b>: os documentos sairão em nome de ${esc(c.nome)}, ${(c.tipo||'PF')==='PJ'?'representada':'representado(a)'} por ${esc(qualidadeComArtigo(c.representante_qualidade))}, ${esc(rep.nome)}, que assina.</div>` : `<div class="neg" style="margin-top:4px"><b>${(c.tipo||'PF')==='PJ'?'Pessoa jurídica sem sócio/representante':'Cliente menor ou incapaz sem representante'}.</b> Informe no cadastro antes de gerar.</div>`) : '';
     info.innerHTML = (falt.length?`<span class="neg">Faltam no cadastro: ${falt.join(', ')}.</span> <a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}',()=>{S.docPre={cliente_id:'${c.id}',processo_id:$('#dProc').value};render()})">Completar</a>`:'Cadastro completo.') + repInfo;
     const P=procsDoCli(c.id); $('#dProc').innerHTML='<option value="">—</option>'+P.map(p=>`<option value="${p.id}">${esc(p.acao||'')} ${esc(p.numero||'')}</option>`).join('');
-    if(P.length===1) $('#dProc').value=P[0].id; montaCtr(); };
+    if(P.length===1) $('#dProc').value=P[0].id; montaCtr(); pintaProc(); };
   $('#dCliB').oninput=()=>{ const c=S.clientes.find(x=>x.nome===$('#dCliB').value); if(c||!$('#dCliB').value) setCli(c||null); };
   if(pre.cliente_id){ const c=byId(S.clientes,pre.cliente_id); if(c){ $('#dCliB').value=c.nome; setCli(c); if(pre.processo_id) $('#dProc').value=pre.processo_id; } }
-  $('#dProc').onchange=()=>montaCtr();
+  var procTipo='geral';
+  function juizo(v){ return !v ? '' : /^ju[ií]zo/i.test(v) ? v : (/^(juizado|n[uú]cleo|posto|cejusc|tribunal)/i.test(v)?'Juízo do ':'Juízo da ')+v; }
+  function objetoProc(validar){ procTipo=procTipo||'geral';
+    if(procTipo==='geral') return 'representar a Outorgante em todos os atos processuais ou administrativos, perante qualquer juízo, tribunal ou repartição pública.';
+    const p=byId(S.processos,$('#dProc').value), vinc=$('#dPVinc').checked && p, fin=$('#dPFin').value.trim().replace(/\.$/,'');
+    if(vinc) return `representar a Outorgante, com poderes especiais, nos autos do processo n.º ${p.numero||'(sem número)'}${p.vara?', em trâmite perante o '+juizo(p.vara):''}${fin?', para '+fin:''}, podendo praticar todos os atos necessários ao fiel cumprimento deste mandato.`;
+    if(!fin){ if(validar) throw new Error('Procuração específica: descreva a finalidade (ex.: ajuizar ação de divórcio em face de Fulano).'); return 'representar a Outorgante, com poderes especiais, para [finalidade].'; }
+    return `representar a Outorgante, com poderes especiais, para ${fin}.`;
+  }
+  function pintaProc(){
+    const temProc=[...document.querySelectorAll('input[name=dDoc]:checked')].some(i=>/procura/i.test(byId(S.modelos,i.value)?.nome||''));
+    $('#dProcBox').classList.toggle('hidden',!temProc);
+    document.querySelectorAll('#dProcBox [data-pt]').forEach(b=>b.classList.toggle('on',b.dataset.pt===procTipo));
+    $('#dPEsp').classList.toggle('hidden',procTipo!=='especifica');
+    const p=byId(S.processos,$('#dProc').value);
+    $('#dPVincW').classList.toggle('hidden',!p);
+    if(!p) $('#dPVinc').checked=false;
+    $('#dPFinL').textContent = $('#dPVinc').checked ? 'Finalidade (opcional)' : 'Finalidade';
+    $('#dPFin').placeholder = $('#dPVinc').checked ? 'Ex.: apresentar contestação, interpor recurso, firmar acordo' : (p?.acao?`Ex.: ajuizar ${p.acao.split(' · ')[0].toLowerCase()}${p.parte_contraria?' em face de '+p.parte_contraria:''}`:'Ex.: ajuizar ação de divórcio em face de Fulano de Tal');
+    $('#dPPrev').textContent=objetoProc(false);
+  }
+  document.querySelectorAll('#dProcBox [data-pt]').forEach(b=>b.onclick=()=>{ procTipo=b.dataset.pt; if(procTipo==='especifica' && $('#dProc').value) $('#dPVinc').checked=true; pintaProc(); });
+  $('#dPVinc').onchange=pintaProc; $('#dPFin').oninput=pintaProc;
+  document.querySelectorAll('input[name=dDoc]').forEach(i=>i.addEventListener('change',pintaProc));
+  window._objetoProc=objetoProc;
+  $('#dProc').onchange=()=>{ montaCtr(); pintaProc(); };
   document.querySelectorAll('input[name=dCtr]').forEach(r=>r.onchange=()=>montaCtr());
   let ctrTags=new Set();
   async function montaCtr(){
@@ -875,7 +908,8 @@ VIEWS.p_documentos = () => {
     if(!cli) throw new Error('Escolha o cliente.');
     if(precisaRep(cli) && !byId(S.clientes,cli.representante_id)) throw new Error((cli.tipo==='PJ'?'Informe o sócio/representante da empresa':'Informe o representante legal do cliente menor ou incapaz')+' no cadastro do cliente antes de gerar.');
     const p=byId(S.processos,$('#dProc').value), dt=$('#dData').value;
-    const d={nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli).split(MARCA).join(''), ...qualPartes(cli), assinatura:assinatura(cli),
+    const temProc=[...document.querySelectorAll('input[name=dDoc]:checked')].some(i=>/procura/i.test(byId(S.modelos,i.value)?.nome||''));
+    const d={objeto_proc:window._objetoProc(temProc), nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli).split(MARCA).join(''), ...qualPartes(cli), assinatura:assinatura(cli),
       cidade:$('#dCid').value.trim(),data_extenso:dataExtenso(dt),numero_processo:p?.numero||'',vara:p?.vara||'',parte_contraria:p?.parte_contraria||''};
     ctrTags.forEach(t=>{ const el=$('#c_'+t); if(el && el.type!=='date' && el.type!=='number') d[t]=el.value.trim(); });
     if(ctrTags.has('itens')){
