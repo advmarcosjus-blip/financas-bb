@@ -477,7 +477,8 @@ VIEWS.p_documentos = () => {
   </div>
   <div class="card" style="margin-top:14px"><div class="row"><span class="grow" id="dResumo" class="muted"></span>
     <label class="chk" style="margin:0 12px 0 0" id="dLancW"><input type="checkbox" id="dLanc" checked> Lançar honorários do contrato no financeiro</label>
-    <button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div><div class="err" id="dErr"></div></div>`;
+    <button class="btn hidden" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Cada documento sai num arquivo Word separado, idêntico ao modelo. Para PDF, abra no Word e use Salvar como PDF; a conversão automática fiel está em preparação.</p><div class="err" id="dErr"></div></div>`;
   let cli=null;
   const setCli=c=>{ cli=c; const info=$('#dCliInfo');
     if(!c){ info.textContent=''; $('#dProc').innerHTML='<option value="">—</option>'; return; }
