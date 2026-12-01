@@ -591,10 +591,10 @@ window.formProcesso = (id, pre={}) => {
       <div id="xEtqBox" style="display:flex;flex-wrap:wrap;gap:6px"></div>
       <div class="row" style="margin-top:8px"><input id="xEtqNova" placeholder="Nova etiqueta" style="padding:6px 9px;border:1px solid var(--line);border-radius:6px;width:200px"><button class="btn sm" type="button" id="xEtqAdd">+ Criar</button></div></div>
     <label class="f s2"><span>Números vinculados <span class="muted">(recursos, agravos, HC, incidentes: um por linha, ex.: 5540369-46.2026.8.13.0000 | Habeas Corpus)</span></span><textarea id="xVinc" rows="2" placeholder="nº do recurso | tipo">${esc((p.numeros_vinculados||[]).join('\n'))}</textarea></label>
-    <label class="chk s2"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
-    <label class="f s2"><span>Observações</span><textarea id="xObs" rows="3">${esc(p.obs||'')}</textarea></label>
+    <label class="f s2"><span>Observações</span><textarea id="xObs" rows="2">${esc(p.obs||'')}</textarea></label>
+    <label class="chk s4"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
   </div><div class="err" id="xErr"></div>
-  <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="xDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="xOk">Salvar</button></div>`);
+  <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="xDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="xOk">Salvar</button></div>`,{largo:true});
   let etqSel = new Set(p.etiquetas||[]);
   const pintaEtq=()=>{ const nomes=[...new Set((S.etiquetas||[]).map(e=>e.nome).concat([...etqSel]))].sort((a,b)=>a.localeCompare(b));
     $('#xEtqBox').innerHTML = nomes.map(n=>{ const c=corEtq(n), on=etqSel.has(n); return `<button type="button" data-etq="${esc(n)}" style="cursor:pointer;border:1.5px solid ${c};background:${on?c:'#fff'};color:${on?'#fff':c};border-radius:20px;padding:3px 11px;font-size:12.5px;font-weight:600">${on?'✓ ':''}${esc(n)}</button>`; }).join('') || '<span class="muted" style="font-size:12.5px">Nenhuma etiqueta cadastrada. Crie a primeira abaixo.</span>';
