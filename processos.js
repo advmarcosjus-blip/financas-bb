@@ -118,6 +118,7 @@ function evStatus(e){
   if(d<=3) return {cls:'wait',t:`Em ${d} dia(s)`};
   return {cls:'neu',t:`Em ${d} dias`};
 }
+(()=>{ const st=document.createElement('style'); st.textContent='.num-copiar{cursor:copy;border-bottom:1px dashed #8a9099}.num-copiar:hover{color:var(--accent)}'; document.head.appendChild(st); })();
 window.copiar = (txt) => { try{ navigator.clipboard.writeText(txt); toast('Copiado: '+txt); }catch(e){} };
 
 /* =====================================================================
@@ -304,8 +305,8 @@ VIEWS.p_processos = () => {
     P.sort((a,b)=>(b.distribuicao||b.created_at).localeCompare(a.distribuicao||a.created_at));
     $('#pfN').textContent=P.length+' processo(s)';
     $('#pfBody').innerHTML = P.map(p=>{ const u=ultimoAnd(p.id); const inval=p.numero&&!validarCNJ(p.numero);
-      return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td><b>${esc(p.numero||'sem número')}</b>${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>` <span class="pill neu">${esc(e)}</span>`).join('')}</td>
-      <td>${esc(nomeCli(p.cliente_id))}</td><td>${esc(p.comarca||'')}${p.vara?'<br><span class="muted">'+esc(p.vara)+'</span>':''}</td><td>${esc(p.sistema||'')}</td>
+      return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td>${p.numero?`<b class="num-copiar" title="Clique para copiar" onclick="event.stopPropagation();copiar('${esc(p.numero)}')">${esc(p.numero)} <span class="muted" style="font-weight:400;font-size:11px">⧉</span></b>`:'<b>sem número</b>'}${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>` <span class="pill neu">${esc(e)}</span>`).join('')}</td>
+      <td>${esc(nomeCli(p.cliente_id))}</td><td>${esc(p.comarca||'')}${p.vara?'<br><span class="muted">'+esc(p.vara)+'</span>':''}</td><td>${esc(p.sistema||'')}${LINK_SISTEMA[p.sistema]?`<br><a class="btn sm" style="margin-top:4px" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="event.stopPropagation();${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir ${esc(p.sistema)}</a>`:''}</td>
       <td>${u?fdata(u.data)+'<br><span class="muted">'+esc(u.descricao.slice(0,50))+'</span>':'<span class="muted">—</span>'}</td><td>${pillStatus(p.status)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum processo.</td></tr>';
   };
   $('#pfB').oninput=()=>{ PF.busca=$('#pfB').value; pintar(); };
