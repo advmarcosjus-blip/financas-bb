@@ -620,6 +620,29 @@ async function efiChamar(acao, id){
   if(!r.ok || d.erro) throw new Error(d.erro||('Erro '+r.status));
   return d;
 }
+async function efiCarne(ids){
+  const {data:{session}} = await sb.auth.getSession();
+  const r = await fetch(SUPABASE_URL+'/functions/v1/efi',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SUPABASE_ANON_KEY},body:JSON.stringify({acao:'carne',lancamento_ids:ids})});
+  const d = await r.json().catch(()=>({erro:'Resposta inválida do servidor ('+r.status+').'}));
+  if(!r.ok || d.erro) throw new Error(d.erro||('Erro '+r.status));
+  return d;
+}
+const parcelasCarne = l => l.grupo_id ? S.lanc.filter(x=>x.grupo_id===l.grupo_id && x.escopo==='escritorio' && x.tipo==='receita' && !x.pago && !bolAtivo(x)).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data)) : [];
+window.carneMenu = id => {
+  const l=byId(S.lanc,id), P=parcelasCarne(l), c=byId(S.clientes,l.cliente_id);
+  abrirModal(`<h3>Emitir carnê · ${esc(c?.nome||'')}</h3>
+  <p class="muted" style="margin-top:-6px">Todas as parcelas marcadas saem num carnê só, em um PDF. Na Efí, as parcelas do carnê têm o mesmo valor e vencem todo mês no mesmo dia da primeira; os vencimentos dos lançamentos são ajustados ao que a Efí gerar.</p>
+  <div style="border:1px solid var(--line);border-radius:8px;max-height:44vh;overflow:auto">${P.map(x=>`<label class="list-item" style="cursor:pointer"><input type="checkbox" data-cid="${x.id}" checked><span class="grow">${esc(x.descricao)} <span class="muted">(${x.parcela}/${x.total_parcelas})</span><br><span class="muted">vence ${fdata(x.vencimento||x.data)}</span></span><b>${brl(x.valor)}</b></label>`).join('')}</div>
+  <p class="muted" style="font-size:12.5px">Multa de 10% e juros de 1% ao mês pro rata die após cada vencimento.</p>
+  <div class="err" id="cnErr"></div>
+  <div class="modal-actions"><button class="btn" onclick="boletoMenu('${id}')">Voltar</button><button class="btn pri" id="cnOk">Emitir carnê</button></div>`);
+  $('#cnOk').onclick=async()=>{ const ids=[...document.querySelectorAll('[data-cid]:checked')].map(x=>x.dataset.cid);
+    if(ids.length<2){ $('#cnErr').textContent='Marque ao menos 2 parcelas.'; return; }
+    const sel=ids.map(i=>byId(S.lanc,i)); if(new Set(sel.map(x=>Number(x.valor).toFixed(2))).size>1){ $('#cnErr').textContent='As parcelas marcadas têm valores diferentes. No carnê da Efí todas precisam ter o mesmo valor; desmarque a diferente (ex.: a entrada) e emita boleto avulso para ela.'; return; }
+    $('#cnOk').disabled=true; $('#cnOk').textContent='Emitindo...';
+    try{ const d=await efiCarne(ids); for(const i of ids) await recarregarLanc(i); toast('Carnê emitido com '+d.parcelas+' parcelas'+(d.ambiente==='homologacao'?' (TESTE)':'')+'.'); boletoMenu(id); render(); boletoMenu(id); }
+    catch(e){ $('#cnErr').textContent=e.message; $('#cnOk').disabled=false; $('#cnOk').textContent='Emitir carnê'; } };
+};
 async function recarregarLanc(id){ const d=await q(sb.from('lancamentos').select('*').eq('id',id)); const i=S.lanc.findIndex(x=>x.id===id); if(d[0]&&i>=0) S.lanc[i]=d[0]; return d[0]; }
 window.boletoMenu = id => {
   const l=byId(S.lanc,id), c=byId(S.clientes,l.cliente_id);
@@ -630,12 +653,12 @@ window.boletoMenu = id => {
       <div style="margin-bottom:6px">Situação: <b>${ST_BOL[l.boleto_status]||l.boleto_status}</b></div>
       ${l.boleto_linha?`<label class="f"><span>Linha digitável</span><div class="row"><input readonly value="${esc(l.boleto_linha)}" class="grow" style="font-family:monospace"><button class="btn" onclick="copiar('${esc(l.boleto_linha)}')">Copiar</button></div></label>`:''}
       ${l.boleto_pix?`<label class="f"><span>Pix copia e cola</span><div class="row"><input readonly value="${esc(l.boleto_pix)}" class="grow"><button class="btn" onclick="copiar(this.previousElementSibling.value)">Copiar</button></div></label>`:''}
-      <div class="row">${l.boleto_pdf?`<a class="btn" target="_blank" rel="noopener" href="${esc(l.boleto_pdf)}">Abrir PDF</a>`:''}${l.boleto_link?`<a class="btn" target="_blank" rel="noopener" href="${esc(l.boleto_link)}">Abrir link do boleto</a> <button class="btn" onclick="copiar('${esc(l.boleto_link)}')">Copiar link</button>`:''}</div></div>`
+      <div class="row">${l.boleto_carne_pdf?`<a class="btn pri" target="_blank" rel="noopener" href="${esc(l.boleto_carne_pdf)}">Abrir carnê completo</a>`:''}${l.boleto_pdf?`<a class="btn" target="_blank" rel="noopener" href="${esc(l.boleto_pdf)}">${l.efi_carnet_id?'PDF desta parcela':'Abrir PDF'}</a>`:''}${l.boleto_link?`<a class="btn" target="_blank" rel="noopener" href="${esc(l.boleto_link)}">Abrir link do boleto</a> <button class="btn" onclick="copiar('${esc(l.boleto_link)}')">Copiar link</button>`:''}</div></div>`
     :`<p class="muted">Será emitido pela Efí com multa de 10% e juros de 1% ao mês pro rata die após o vencimento. ${l.boleto_status==='canceled'?'O boleto anterior foi cancelado.':''}</p>`}
     <div class="err" id="bErr"></div>
-    <div class="modal-actions">${at&&['new','waiting','unpaid','link'].includes(l.boleto_status)?'<button class="btn danger" id="bCanc" style="margin-right:auto">Cancelar boleto</button>':''}
+    <div class="modal-actions">${at&&['new','waiting','unpaid','link'].includes(l.boleto_status)?`<button class="btn danger" id="bCanc" style="margin-right:auto">Cancelar ${l.efi_carnet_id?'esta parcela':'boleto'}</button>`:''}
       <button class="btn" onclick="fecharModal()">Fechar</button>
-      ${at?'<button class="btn" id="bAtu">Atualizar situação</button>':'<button class="btn pri" id="bEmit">Emitir boleto</button>'}</div>`);
+      ${at?'<button class="btn" id="bAtu">Atualizar situação</button>':`${parcelasCarne(l).length>1?`<button class="btn" onclick="carneMenu('${id}')">Emitir carnê (${parcelasCarne(l).length} parcelas)</button>`:''}<button class="btn pri" id="bEmit">Emitir boleto${parcelasCarne(l).length>1?' só desta':''}</button>`}</div>`);
     const trava=(b,t)=>{ b.disabled=true; b.textContent=t; };
     if($('#bEmit')) $('#bEmit').onclick=async()=>{ trava($('#bEmit'),'Emitindo...'); try{ const d=await efiChamar('emitir',id); await recarregarLanc(id); toast('Boleto emitido'+(d.ambiente==='homologacao'?' (ambiente de TESTE da Efí)':'')+'.'); pinta(); }catch(e){ $('#bErr').textContent=e.message; $('#bEmit').disabled=false; $('#bEmit').textContent='Emitir boleto'; } };
     if($('#bAtu')) $('#bAtu').onclick=async()=>{ trava($('#bAtu'),'Consultando...'); try{ await efiChamar('consultar',id); await recarregarLanc(id); pinta(); render(); boletoMenu(id); }catch(e){ $('#bErr').textContent=e.message; } };
@@ -1389,6 +1412,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=15"></script>
+<script src="processos.js?v=16"></script>
 </body>
 </html>

@@ -74,8 +74,11 @@ Deno.serve(async (req) => {
       if (!tk) return new Response("sem token", { status: 400 });
       const evs = await efi("GET", "/v1/notification/" + tk);
       for (const ev of (Array.isArray(evs) ? evs : [])) {
-        const id = ev.custom_id; const st = ev.status?.current;
-        if (id && st) await atualizarStatus(admin, id, st, ev.value ? ev.value / 100 : undefined);
+        const st = ev.status?.current; const cid = ev.identifiers?.charge_id;
+        if (!st || !cid) continue;
+        const { data: l } = await admin.from("lancamentos").select("id").eq("efi_charge_id", cid).maybeSingle();
+        const id = l?.id || (ev.identifiers?.carnet_id ? null : ev.custom_id);
+        if (id) await atualizarStatus(admin, id, st, ev.value ? ev.value / 100 : undefined);
       }
       return new Response("ok");
     } catch (e) { return new Response(String(e), { status: 500 }); }
@@ -88,7 +91,46 @@ Deno.serve(async (req) => {
     const { data: dono } = await user.rpc("eh_dono");
     if (dono !== true) return json({ erro: "Sem permissão." }, 403);
 
-    const { acao, lancamento_id } = await req.json();
+    const { acao, lancamento_id, lancamento_ids } = await req.json();
+
+    if (acao === "carne") {
+      const ids: string[] = Array.isArray(lancamento_ids) ? lancamento_ids : [];
+      if (ids.length < 2) return json({ erro: "Escolha ao menos 2 parcelas para o carnê." }, 400);
+      const { data: L } = await admin.from("lancamentos").select("*").in("id", ids);
+      if (!L || L.length !== ids.length) return json({ erro: "Parcelas não encontradas." }, 404);
+      L.sort((a, b) => String(a.vencimento || a.data).localeCompare(String(b.vencimento || b.data)));
+      if (L.some((x) => x.escopo !== "escritorio" || x.tipo !== "receita" || x.pago)) return json({ erro: "Só receitas do Escritório em aberto entram no carnê." }, 400);
+      if (L.some((x) => x.efi_charge_id && !["canceled", "expired"].includes(x.boleto_status))) return json({ erro: "Alguma parcela já tem boleto. Cancele-o antes." }, 400);
+      if (new Set(L.map((x) => x.cliente_id)).size !== 1 || !L[0].cliente_id) return json({ erro: "Todas as parcelas precisam ser do mesmo cliente." }, 400);
+      if (new Set(L.map((x) => Number(x.valor).toFixed(2))).size !== 1) return json({ erro: "No carnê da Efí todas as parcelas têm o mesmo valor. Ajuste os valores ou emita boletos avulsos." }, 400);
+      const { data: c } = await admin.from("clientes").select("*").eq("id", L[0].cliente_id).single();
+      const doc = dig(c?.documento);
+      if (!c || (doc.length !== 11 && doc.length !== 14)) return json({ erro: "O cliente precisa ter CPF ou CNPJ cadastrado." }, 400);
+      const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+      const venc1 = L[0].vencimento || L[0].data;
+      if (venc1 < hoje) return json({ erro: "O vencimento da primeira parcela já passou." }, 400);
+      const customer: Record<string, unknown> = doc.length === 14 ? { juridical_person: { corporate_name: c.nome, cnpj: doc } } : { name: c.nome, cpf: doc };
+      const tel = dig(c.telefone); if (tel.length >= 10 && tel.length <= 11) customer.phone_number = tel;
+      if (c.email) customer.email = c.email;
+      const body = {
+        items: [{ name: String(L[0].descricao || "Honorários advocatícios").slice(0, 255), value: Math.round(Number(L[0].valor) * 100), amount: 1 }],
+        customer, expire_at: venc1, repeats: L.length, split_items: false,
+        metadata: { custom_id: L[0].id, notification_url: URL_SB + "/functions/v1/efi?webhook=1" },
+        configurations: { fine: MULTA, interest: JUROS },
+        message: "Barbosa & Biondi Advogados. Após o vencimento: multa de 10% e juros de 1% a.m.",
+      };
+      const d = await efi("POST", "/v1/carnet", body);
+      const ch = (d.charges || []).sort((a: { parcel: number }, b: { parcel: number }) => a.parcel - b.parcel);
+      for (let i = 0; i < L.length; i++) {
+        const x = ch[i]; if (!x) continue;
+        await admin.from("lancamentos").update({ efi_charge_id: x.charge_id, efi_carnet_id: d.carnet_id, boleto_parcela: x.parcel,
+          boleto_link: x.parcel_link || x.url || null, boleto_pdf: x.pdf?.charge || null, boleto_linha: x.barcode || null,
+          boleto_pix: x.pix?.qrcode || null, boleto_status: x.status || "waiting", boleto_venc: x.expire_at,
+          boleto_carne_pdf: d.pdf?.carnet || d.link || null, vencimento: x.expire_at }).eq("id", L[i].id);
+      }
+      return json({ ok: true, carnet_id: d.carnet_id, parcelas: ch.length, pdf: d.pdf?.carnet || d.link, ambiente: PROD ? "producao" : "homologacao" });
+    }
+
     const { data: l, error } = await admin.from("lancamentos").select("*").eq("id", lancamento_id).single();
     if (error || !l) return json({ erro: "Lançamento não encontrado." }, 404);
     if (l.escopo !== "escritorio" || l.tipo !== "receita") return json({ erro: "Boleto só para receitas do Escritório." }, 400);
@@ -130,7 +172,8 @@ Deno.serve(async (req) => {
       return json({ ok: true, boleto_status: d.status });
     }
     if (acao === "cancelar") {
-      await efi("PUT", "/v1/charge/" + l.efi_charge_id + "/cancel");
+      if (l.efi_carnet_id && l.boleto_parcela) await efi("PUT", `/v1/carnet/${l.efi_carnet_id}/parcel/${l.boleto_parcela}/cancel`);
+      else await efi("PUT", "/v1/charge/" + l.efi_charge_id + "/cancel");
       await admin.from("lancamentos").update({ boleto_status: "canceled" }).eq("id", l.id);
       return json({ ok: true, boleto_status: "canceled" });
     }
