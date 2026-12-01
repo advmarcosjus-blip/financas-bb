@@ -11,6 +11,7 @@ window.NAV_PROC = [
   {id:'p_clientes', t:'Clientes', perm:['clientes','ver']},
   {id:'p_processos', t:'Processos', perm:['processos','ver']},
   {id:'p_agenda', t:'Agenda', perm:['agenda','ver']},
+  {id:'p_etiquetas', t:'Etiquetas', perm:['processos','editar']},
   {sep:'Documentos'},
   {id:'p_documentos', t:'Gerar documentos', perm:['documentos','gerar']},
   {id:'p_contratos', t:'Contratos gerados', perm:['contratos','ver']},
@@ -42,7 +43,8 @@ window.carregarProc = async () => {
     (pode('documentos','gerar')||pode('modelos','gerenciar')) ? q(sb.from('modelos').select('*').order('ordem').order('nome')) : vazio,
     pode('contratos','ver') ? q(sb.from('contratos').select('*').order('created_at',{ascending:false})) : vazio,
     ehDono() ? q(sb.from('membros').select('*').order('nome')) : vazio,
-  ]);
+    pode('processos','ver') ? q(sb.from('etiquetas').select('*').order('nome')) : vazio,
+  ]).then(r=>{ S.etiquetas=r[5]; return r; });
   Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c, membros:mb});
 };
 
@@ -62,6 +64,7 @@ window.botaoNovoProc = () => {
     p_processo: pode('processos','editar') && ['+ Andamento',()=>formAndamento(S.procAtual)],
     p_agenda: pode('agenda','editar') && ['+ Prazo / compromisso',()=>formEvento()],
     p_usuarios: ehDono() && ['+ Usuário',()=>formMembro()],
+    p_etiquetas: pode('processos','editar') && ['+ Etiqueta',()=>formEtiqueta()],
   };
   const it = map[S.view];
   if(!it){ b.classList.add('hidden'); return; }
@@ -284,7 +287,7 @@ window.formCliente = (id, aoSalvar) => {
    ===================================================================== */
 VIEWS.p_processos = () => {
   const comarcas=[...new Set(S.processos.map(p=>p.comarca).filter(Boolean))].sort();
-  const etiquetas=[...new Set(S.processos.flatMap(p=>p.etiquetas||[]))].sort();
+  const etiquetas=[...new Set((S.etiquetas||[]).map(e=>e.nome).concat(S.processos.flatMap(p=>p.etiquetas||[])))].sort((a,b)=>a.localeCompare(b));
   $('#view').innerHTML = `<div class="filters">
     <input id="pfB" placeholder="Buscar nº, ação, cliente, parte contrária..." value="${esc(PF.busca)}" style="min-width:280px">
     <select id="pfS"><option value="ativos">Ativos</option><option value="">Todas as situações</option>${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
@@ -305,7 +308,7 @@ VIEWS.p_processos = () => {
     P.sort((a,b)=>(b.distribuicao||b.created_at).localeCompare(a.distribuicao||a.created_at));
     $('#pfN').textContent=P.length+' processo(s)';
     $('#pfBody').innerHTML = P.map(p=>{ const u=ultimoAnd(p.id); const inval=p.numero&&!validarCNJ(p.numero);
-      return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td>${p.numero?`<b class="num-copiar" title="Clique para copiar" onclick="event.stopPropagation();copiar('${esc(p.numero)}')">${esc(p.numero)} <span class="muted" style="font-weight:400;font-size:11px">⧉</span></b>`:'<b>sem número</b>'}${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>` <span class="pill neu">${esc(e)}</span>`).join('')}</td>
+      return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td>${p.numero?`<b class="num-copiar" title="Clique para copiar" onclick="event.stopPropagation();copiar('${esc(p.numero)}')">${esc(p.numero)} <span class="muted" style="font-weight:400;font-size:11px">⧉</span></b>`:'<b>sem número</b>'}${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>' '+pillEtq(e)).join('')}</td>
       <td>${esc(nomeCli(p.cliente_id))}</td><td>${esc(p.comarca||'')}${p.vara?'<br><span class="muted">'+esc(p.vara)+'</span>':''}</td><td>${esc(p.sistema||'')}${LINK_SISTEMA[p.sistema]?`<br><a class="btn sm" style="margin-top:4px" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="event.stopPropagation();${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir ${esc(p.sistema)}</a>`:''}</td>
       <td>${u?fdata(u.data)+'<br><span class="muted">'+esc(u.descricao.slice(0,50))+'</span>':'<span class="muted">—</span>'}</td><td>${pillStatus(p.status)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum processo.</td></tr>';
   };
@@ -337,7 +340,7 @@ VIEWS.p_processo = () => {
       ${campo('Ação / classe', esc(p.acao||''))}${campo('Sistema', esc(p.sistema||'') + (LINK_SISTEMA[p.sistema]?` <a class="btn sm" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir no ${esc(p.sistema)}${p.numero?' (copia o número)':''}</a>`:''))}
       ${campo('Tribunal', esc(p.tribunal||''))}${campo('Comarca', esc(p.comarca||''))}${campo('Juízo / vara', esc(p.vara||''))}
       ${campo('Distribuição', fdata(p.distribuicao))}${campo('Valor da causa', p.valor_causa?brl(p.valor_causa):'')}
-      ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Etiquetas', (p.etiquetas||[]).map(e=>`<span class="pill neu">${esc(e)}</span>`).join(' '))}
+      ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Etiquetas', (p.etiquetas||[]).map(pillEtq).join(' '))}
       ${campo('Observações', esc(p.obs||p.descricao||'').replace(/\n/g,'<br>'))}</div>`;
   if(S.procAba==='andamentos') corpo = `<div class="card">
       <div class="row" style="margin-bottom:8px"><span class="grow muted">Linha do tempo do processo. Registre aqui decisões, intimações, petições e anotações.</span>${pode('processos','editar')?`<button class="btn sm pri" onclick="formAndamento('${p.id}')">+ Andamento</button>`:''}</div>
@@ -377,12 +380,24 @@ window.formProcesso = (id, pre={}) => {
     <label class="f"><span>Juízo / vara</span><input id="xVara" value="${esc(p.vara||'')}" list="dlVara"><datalist id="dlVara">${varas.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
     <label class="f"><span>Distribuição</span><input id="xDist" type="date" value="${p.distribuicao||''}"></label>
     <label class="f"><span>Valor da causa</span><input id="xVal" type="number" step="0.01" value="${p.valor_causa??''}"></label>
-    <label class="f s2"><span>Etiquetas (separe por vírgula)</span><input id="xEtq" value="${esc((p.etiquetas||[]).join(', '))}" placeholder="Ex.: urgente, família, liminar"></label>
+    <div class="s2" style="margin-bottom:10px"><span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:6px">Etiquetas <span class="muted">(clique para marcar)</span></span>
+      <div id="xEtqBox" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+      <div class="row" style="margin-top:8px"><input id="xEtqNova" placeholder="Nova etiqueta" style="padding:6px 9px;border:1px solid var(--line);border-radius:6px;width:200px"><button class="btn sm" type="button" id="xEtqAdd">+ Criar</button></div></div>
     <label class="chk s2"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
     <label class="f s2"><span>Observações</span><textarea id="xObs" rows="3">${esc(p.obs||'')}</textarea></label>
   </div><div class="err" id="xErr"></div>
   <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="xDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="xOk">Salvar</button></div>`);
-  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:$('#xEtq').value.split(',').map(s=>s.trim()).filter(Boolean),segredo:$('#xSeg').checked,obs:$('#xObs').value,status:$('#xSt').value});
+  let etqSel = new Set(p.etiquetas||[]);
+  const pintaEtq=()=>{ const nomes=[...new Set((S.etiquetas||[]).map(e=>e.nome).concat([...etqSel]))].sort((a,b)=>a.localeCompare(b));
+    $('#xEtqBox').innerHTML = nomes.map(n=>{ const c=corEtq(n), on=etqSel.has(n); return `<button type="button" data-etq="${esc(n)}" style="cursor:pointer;border:1.5px solid ${c};background:${on?c:'#fff'};color:${on?'#fff':c};border-radius:20px;padding:3px 11px;font-size:12.5px;font-weight:600">${on?'✓ ':''}${esc(n)}</button>`; }).join('') || '<span class="muted" style="font-size:12.5px">Nenhuma etiqueta cadastrada. Crie a primeira abaixo.</span>';
+    $('#xEtqBox').querySelectorAll('[data-etq]').forEach(b=>b.onclick=()=>{ const n=b.dataset.etq; etqSel.has(n)?etqSel.delete(n):etqSel.add(n); pintaEtq(); }); };
+  pintaEtq();
+  $('#xEtqAdd').onclick=async()=>{ const n=$('#xEtqNova').value.trim(); if(!n) return;
+    let ex=(S.etiquetas||[]).find(e=>e.nome.toLowerCase()===n.toLowerCase());
+    if(!ex){ const d=await q(sb.from('etiquetas').insert({nome:n,cor:CORES_ETQ[(S.etiquetas||[]).length%CORES_ETQ.length]}).select()); S.etiquetas.push(d[0]); ex=d[0]; }
+    etqSel.add(ex.nome); $('#xEtqNova').value=''; pintaEtq(); };
+  $('#xEtqNova').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#xEtqAdd').click(); } };
+  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,obs:$('#xObs').value,status:$('#xSt').value});
   if($('#xNovoCli')) $('#xNovoCli').onclick=()=>{ const st=estado(); formCliente(null, novo=>formProcesso(id, Object.assign(st,{cliente_id:novo.id}))); };
   $('#xNum').onblur=()=>{ const v=mascaraCNJ($('#xNum').value.trim()); $('#xNum').value=v; $('#xErr').textContent = v && !validarCNJ(v) ? 'Atenção: o dígito verificador deste número não confere. Confira antes de salvar.' : ''; };
   $('#xOk').onclick = async () => {
@@ -804,3 +819,48 @@ async function converterPdf(token, blob){
 function tabelaFinLeitura(L){
   return `<table><thead><tr><th>Vencimento</th><th>Descrição</th><th>Situação</th><th class="num">Valor</th></tr></thead><tbody>${L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data)).map(l=>{ const st=statusL(l); return `<tr><td>${fdata(l.vencimento||l.data)}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}</td><td><span class="pill ${st.cls}">${st.t}</span></td><td class="num">${l.tipo==='despesa'?'−':''}${brl(l.valor)}</td></tr>`; }).join('')}</tbody></table>`;
 }
+
+/* =====================================================================
+   ETIQUETAS
+   ===================================================================== */
+const CORES_ETQ = ['#1f5f8b','#c62828','#b26b00','#0a7d24','#6a4ce2','#d6336c','#00897b','#5f6670'];
+function corEtq(nome){ return (S.etiquetas||[]).find(e=>e.nome===nome)?.cor || '#5f6670'; }
+function pillEtq(nome){ const c=corEtq(nome); return `<span class="pill" style="background:${c}1f;color:${c};border:1px solid ${c}55">${esc(nome)}</span>`; }
+VIEWS.p_etiquetas = () => {
+  const E=(S.etiquetas||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
+  $('#view').innerHTML = `<div class="card" style="padding:0"><table><thead><tr><th>Etiqueta</th><th class="num">Processos</th><th></th></tr></thead><tbody>
+  ${E.map(e=>{ const n=S.processos.filter(p=>(p.etiquetas||[]).includes(e.nome)).length;
+    return `<tr><td>${pillEtq(e.nome)}</td><td class="num">${n?`<a style="cursor:pointer;text-decoration:underline" onclick="PF.etiqueta='${esc(e.nome)}';PF.status='';S.view='p_processos';render()">${n}</a>`:'0'}</td><td class="num"><button class="btn sm" onclick="formEtiqueta('${e.id}')">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="3" class="empty">Nenhuma etiqueta. Clique em "+ Etiqueta".</td></tr>'}
+  </tbody></table></div>`;
+};
+window.formEtiqueta = id => {
+  const e = id ? S.etiquetas.find(x=>x.id===id) : {nome:'',cor:CORES_ETQ[(S.etiquetas||[]).length%CORES_ETQ.length]};
+  let cor=e.cor;
+  abrirModal(`<h3>${id?'Editar':'Nova'} etiqueta</h3>
+  <label class="f"><span>Nome</span><input id="gNome" value="${esc(e.nome)}" placeholder="Ex.: Urgente, Família, Liminar"></label>
+  <span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:6px">Cor</span>
+  <div id="gCores" style="display:flex;gap:8px;margin-bottom:12px"></div>
+  <div id="gPrev" style="margin-bottom:6px"></div>
+  ${id?`<p class="muted" style="font-size:12.5px">Ao renomear, todos os processos com esta etiqueta são atualizados.</p>`:''}
+  <div class="err" id="gErr"></div>
+  <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="gDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="gOk">Salvar</button></div>`);
+  const pinta=()=>{ $('#gCores').innerHTML=CORES_ETQ.map(c=>`<button type="button" data-c="${c}" style="width:28px;height:28px;border-radius:50%;background:${c};border:3px solid ${c===cor?'#191919':'#fff'};box-shadow:0 0 0 1px #ccc;cursor:pointer"></button>`).join('');
+    $('#gCores').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ cor=b.dataset.c; pinta(); });
+    const n=$('#gNome').value.trim()||'Exemplo'; $('#gPrev').innerHTML=`<span class="pill" style="background:${cor}1f;color:${cor};border:1px solid ${cor}55">${esc(n)}</span>`; };
+  $('#gNome').oninput=pinta; pinta();
+  $('#gOk').onclick=async()=>{
+    const nome=$('#gNome').value.trim(); if(!nome){ $('#gErr').textContent='Informe o nome.'; return; }
+    if(S.etiquetas.some(x=>x.id!==id && x.nome.toLowerCase()===nome.toLowerCase())){ $('#gErr').textContent='Já existe uma etiqueta com esse nome.'; return; }
+    if(id){
+      const antigo=e.nome;
+      await q(sb.from('etiquetas').update({nome,cor}).eq('id',id));
+      if(antigo!==nome){ for(const p of S.processos.filter(p=>(p.etiquetas||[]).includes(antigo))){ const novas=p.etiquetas.map(x=>x===antigo?nome:x); await q(sb.from('processos').update({etiquetas:novas}).eq('id',p.id)); p.etiquetas=novas; } }
+      Object.assign(e,{nome,cor});
+    } else { const d=await q(sb.from('etiquetas').insert({nome,cor}).select()); S.etiquetas.push(d[0]); }
+    fecharModal(); toast('Etiqueta salva.'); render();
+  };
+  if(id&&$('#gDel')) $('#gDel').onclick=()=>{ const n=S.processos.filter(p=>(p.etiquetas||[]).includes(e.nome)).length;
+    confirmar(`Excluir a etiqueta "${e.nome}"?${n?` Ela será retirada de ${n} processo(s).`:''}`, async()=>{
+      for(const p of S.processos.filter(p=>(p.etiquetas||[]).includes(e.nome))){ const novas=p.etiquetas.filter(x=>x!==e.nome); await q(sb.from('processos').update({etiquetas:novas}).eq('id',p.id)); p.etiquetas=novas; }
+      await q(sb.from('etiquetas').delete().eq('id',id)); S.etiquetas=S.etiquetas.filter(x=>x.id!==id); render(); }); };
+};
