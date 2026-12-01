@@ -910,8 +910,8 @@ VIEWS.p_documentos = () => {
       h+=`<div class="muted" style="font-size:12px;text-transform:uppercase;margin:6px 0">Honorários pró-labore</div><table id="cItens"><thead><tr><th>Descrição</th><th>Fundamentação</th><th class="num" style="width:120px">Valor</th><th></th></tr></thead><tbody></tbody></table>
       <button class="btn sm" type="button" id="cAddItem" style="margin:8px 0">+ Item</button>
       <div class="fgrid"><label class="f"><span>Desconto condicional (R$)</span><input id="c_desconto" type="number" step="0.01" value="0"></label><div class="kpi" style="align-self:end;margin-bottom:10px"><div class="lbl">Total</div><div class="val" id="cTot">R$ 0,00</div></div>
-      <label class="f"><span>Entrada (R$)</span><input id="c_entrada" type="number" step="0.01" value="0"></label><label class="f"><span>Vencimento da entrada</span><input id="c_venc_entrada" type="date" value="${hoje()}"></label>
-      <label class="f"><span>Nº de parcelas</span><input id="c_n_parcelas" type="number" min="0" value="0"></label><label class="f"><span>Valor de cada parcela</span><input id="c_valor_parcela" type="number" step="0.01" readonly style="background:#f4f5f7"></label>
+      <label class="f"><span>Entrada (R$)</span><input id="c_entrada" type="number" step="0.01" value="0"></label><label class="f"><span>Vencimento da entrada</span><input id="c_venc_entrada" type="date" value=""></label>
+      <label class="f"><span>Nº de parcelas</span><input id="c_n_parcelas" type="number" min="0" value="0"></label><label class="f"><span>Valor de cada parcela</span><input id="c_valor_parcela" type="number" step="0.01" readonly style="background:#f4f5f7"><small id="cUltParc" class="muted" style="display:block;margin-top:3px;font-size:12px"></small></label>
       <label class="f"><span>Vencimento da 1ª parcela</span><input id="c_venc_parcela1" type="date" value="${addMeses(hoje(),1)}"></label>
       <label class="f"><span>Forma de pagamento</span><input id="c_forma_pagamento" list="dlForma" value="" placeholder="Escolha ou digite"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label>
       <label class="chk s2 hidden" id="dAntecW"><input type="checkbox" id="dAntec" checked> Cartão com antecipação programada (no financeiro, a baixa quita todas as parcelas pelo valor líquido)</label></div>`;
@@ -931,7 +931,11 @@ VIEWS.p_documentos = () => {
     if(!$('#cItens')) return;
     const sub=itensDigitados().reduce((s,i)=>s+i.valor,0), desc=Number($('#c_desconto').value)||0, tot=Math.max(0,sub-desc), ent=Number($('#c_entrada').value)||0, n=Number($('#c_n_parcelas').value)||0;
     $('#cTot').textContent=brl(tot);
-    $('#c_valor_parcela').value = n>0 ? (Math.round((tot-ent)/n*100)/100).toFixed(2) : '';
+    // parcelas iguais (arredondadas para baixo no centavo); a última absorve a diferença
+    const vp = n>0 ? Math.floor((tot-ent)/n*100+1e-6)/100 : 0;
+    $('#c_valor_parcela').value = n>0 ? vp.toFixed(2) : '';
+    const ult = n>0 ? Math.round((tot-ent-vp*(n-1))*100)/100 : 0;
+    const h=$('#cUltParc'); if(h) h.textContent = n>1 && Math.abs(ult-vp)>0.004 ? 'Última parcela: '+brl(ult) : '';
   }
   function dadosDoc(){
     if(!cli) throw new Error('Escolha o cliente.');
@@ -945,9 +949,11 @@ VIEWS.p_documentos = () => {
     if(ctrTags.has('itens')){
       const it=itensDigitados(); const sub=it.reduce((s,i)=>s+i.valor,0), desc=Number($('#c_desconto').value)||0, tot=Math.max(0,sub-desc);
       const ent=Number($('#c_entrada').value)||0, n=Number($('#c_n_parcelas').value)||0, vp=Number($('#c_valor_parcela').value)||0;
+      if(ent>0 && !$('#c_venc_entrada').value) throw new Error('Informe o vencimento da entrada.');
+      const vu = n>0 ? Math.round((tot-ent-vp*(n-1))*100)/100 : 0;
       Object.assign(d,{itens:it.map((x,i)=>({n:String(i+1),descricao:x.descricao,fundamentacao:x.fundamentacao,valor:brl(x.valor)})),subtotal:brl(sub),desconto:desc?brl(desc):'R$ 0,00',total:brl(tot),
-        entrada:brl(ent),venc_entrada:ent?fdata($('#c_venc_entrada').value):'—',n_parcelas:n?String(n):'—',valor_parcela:n?brl(vp):'—',venc_parcela1:n?(/cart/i.test($('#c_forma_pagamento').value)?'conforme fatura do cartão de crédito':fdata($('#c_venc_parcela1').value)):'—',forma_pagamento:$('#c_forma_pagamento').value.trim(),
-        _tot:tot,_ent:ent,_n:n,_vp:vp,_ve:$('#c_venc_entrada').value,_v1:/cart/i.test($('#c_forma_pagamento').value)?(addMeses($('#dData').value||hoje(),1)):$('#c_venc_parcela1').value});
+        entrada:brl(ent),venc_entrada:ent?fdata($('#c_venc_entrada').value):'—',n_parcelas:n?String(n):'—',valor_parcela:n?(n>1&&Math.abs(vu-vp)>0.004?`${brl(vp)} (a última de ${brl(vu)})`:brl(vp)):'—',venc_parcela1:n?(/cart/i.test($('#c_forma_pagamento').value)?'conforme fatura do cartão de crédito':fdata($('#c_venc_parcela1').value)):'—',forma_pagamento:$('#c_forma_pagamento').value.trim(),
+        _tot:tot,_ent:ent,_n:n,_vp:vp,_vu:vu,_ve:$('#c_venc_entrada').value,_v1:/cart/i.test($('#c_forma_pagamento').value)?(addMeses($('#dData').value||hoje(),1)):$('#c_venc_parcela1').value});
     }
     return d;
   }
@@ -981,7 +987,7 @@ VIEWS.p_documentos = () => {
     // evita duplicar quando o mesmo contrato é gerado de novo (Word e depois PDF)
     if(d.numero_contrato && S.contratos.some(k=>k.numero===d.numero_contrato && k.cliente_id===cli.id && k.modelo===m.nome)) return;
     const pid=$('#dProc').value||null;
-    const {_tot,_ent,_n,_vp,_ve,_v1,itens,...resto}=d;
+    const {_tot,_ent,_n,_vp,_vu,_ve,_v1,itens,...resto}=d;
     const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
@@ -989,7 +995,7 @@ VIEWS.p_documentos = () => {
       const rows=[];
       if(_ent>0) rows.push({...base,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:_ent,data:_ve,vencimento:_ve});
       const g=_n>1?uuid():null;
-      for(let i=0;i<_n;i++){ const v=addMeses(_v1,i); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:_vp,data:v,vencimento:v,grupo_id:g,parcela:_n>1?i+1:null,total_parcelas:_n>1?_n:null}); }
+      for(let i=0;i<_n;i++){ const v=addMeses(_v1,i); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:(i===_n-1&&_vu?_vu:_vp),data:v,vencimento:v,grupo_id:g,parcela:_n>1?i+1:null,total_parcelas:_n>1?_n:null}); }
       if(!rows.length){ const v=_v1||$('#dData').value||hoje(); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:_tot,data:v,vencimento:v}); }
       if(rows.length){ const r=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=r.concat(S.lanc); toast(`${rows.length} lançamento(s) de honorários criados no financeiro.`); }
     }

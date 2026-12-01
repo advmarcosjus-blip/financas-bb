@@ -373,11 +373,10 @@ async function iniciar(){
     S.clientes=cl; S.processos=pr; S.lanc=la;
     $('#userEmail').textContent = (S.membro.nome||'')+' · '+S.user.email;
   } else {
-    await carregar();
-    await semearCategorias();
+    // financeiro, preferências e processos carregam em paralelo
+    await Promise.all([ carregar().then(semearCategorias), (async()=>{ await carregarPrefs(); if(window.carregarProc) await carregarProc(); })() ]);
   }
-  await carregarPrefs();
-  if(window.carregarProc) await carregarProc();
+  if(S.papel!=='dono'){ await carregarPrefs(); if(window.carregarProc) await carregarProc(); }
   if(S.area==='proc') S.view=S.viewProc;
   render();
 }
@@ -1518,6 +1517,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=31"></script>
+<script src="processos.js?v=32"></script>
 </body>
 </html>
