@@ -5,6 +5,7 @@
 
 window.pode = (area, acao) => S.papel==='dono' || !!(S.membro && S.membro.ativo && S.membro.permissoes && S.membro.permissoes[area] && S.membro.permissoes[area][acao]);
 const ehDono = () => S.papel==='dono';
+const verFin = () => pode('financeiro','ver');
 window.NAV_PROC = [
   {id:'p_painel', t:'Painel'},
   {id:'p_clientes', t:'Clientes', perm:['clientes','ver']},
@@ -94,6 +95,19 @@ function mascaraTel(v){
   if(d.length===10) return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`;
   return v;
 }
+const TIPOS_LOG = ['Rua','Avenida','Travessa','Praça','Alameda','Rodovia','Estrada','Beco','Largo','Viela','Vila','Conjunto','Quadra','Loteamento','Distrito','Sítio','Fazenda','Chácara','Comunidade','Povoado'];
+const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+function lerEnd(){ const v=i=>$('#'+i).value.trim()||null; const cep=(v('kCep')||'').replace(/\D/g,''); return {cep:cep.length===8?cep.slice(0,5)+'-'+cep.slice(5):v('kCep'),tipo_logradouro:v('kTipoLog'),logradouro:v('kLog'),numero:v('kNum'),complemento:v('kComp'),bairro:v('kBai'),cidade:v('kCid'),uf:v('kUf')}; }
+function montarEndereco(e){
+  if(!e.logradouro && !e.bairro && !e.cidade) return '';
+  const p=[];
+  if(e.logradouro) p.push(((e.tipo_logradouro?e.tipo_logradouro+' ':'')+e.logradouro) + ', ' + (e.numero && !/^s\/?n/i.test(e.numero) ? 'n.º '+e.numero : 's/n.º'));
+  if(e.complemento) p.push(e.complemento);
+  if(e.bairro) p.push('bairro '+e.bairro);
+  if(e.cep) p.push('CEP '+e.cep);
+  if(e.cidade) p.push(e.cidade+(e.uf?'/'+e.uf:''));
+  return p.join(', ');
+}
 function dataExtenso(iso){ const [y,m,d]=iso.split('-').map(Number); return `${d} de ${MESES[m-1]} de ${y}`; }
 const pillStatus = st => `<span class="pill ${STATUS_COR[st]||'neu'}">${STATUS_PROC[st]||st}</span>`;
 function evStatus(e){
@@ -146,7 +160,7 @@ VIEWS.p_clientes = () => {
     <input id="cfB" data-fid="cfB" placeholder="Buscar por nome, CPF, telefone, cidade..." value="${esc(CF.busca)}" style="min-width:300px">
     <select id="cfA"><option value="1">Ativos</option><option value="0">Inativos</option><option value="">Todos</option></select>
     <span class="grow"></span><span class="muted" id="cfN"></span></div>
-  <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Cliente</th><th>CPF / CNPJ</th><th>Contato</th><th>Cidade</th><th class="num">Processos</th>${ehDono()?'<th class="num">A receber</th>':''}</tr></thead><tbody id="cfBody"></tbody></table></div></div>`;
+  <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Cliente</th><th>CPF / CNPJ</th><th>Contato</th><th>Cidade</th><th class="num">Processos</th>${verFin()?'<th class="num">A receber</th>':''}</tr></thead><tbody id="cfBody"></tbody></table></div></div>`;
   $('#cfA').value=CF.ativo;
   const pintar=()=>{
     const b=CF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,'');
@@ -154,7 +168,7 @@ VIEWS.p_clientes = () => {
     if(b) C=C.filter(c=>(c.nome+' '+(c.cidade||'')+' '+(c.email||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
     $('#cfN').textContent=C.length+' cliente(s)';
     $('#cfBody').innerHTML = C.map(c=>{ const aR=S.lanc.filter(l=>l.cliente_id===c.id&&l.tipo==='receita'&&!l.pago).reduce((s,l)=>s+Number(l.valor),0);
-      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}</td><td class="num">${procsDoCli(c.id).length||''}</td>${ehDono()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente.</td></tr>';
+      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente.</td></tr>';
   };
   $('#cfB').oninput=()=>{ CF.busca=$('#cfB').value; pintar(); };
   $('#cfA').onchange=()=>{ CF.ativo=$('#cfA').value; pintar(); };
@@ -181,12 +195,12 @@ VIEWS.p_cliente = () => {
       ${!c.cpf && !c.documento?'<p class="muted">Cadastro incompleto: preencha CPF, RG e endereço para gerar documentos.</p>':''}</div>
     <div>
       <div class="card"><h3>Processos (${P.length})</h3>${P.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><span class="grow"><b>${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(p.numero||'sem número')}${p.comarca?' · '+esc(p.comarca):''}</span></span>${pillStatus(p.status)}</div>`).join('')||'<div class="empty">Nenhum processo.</div>'}</div>
-      ${ehDono()?`<div class="card" style="margin-top:14px"><h3>Financeiro do cliente</h3>
+      ${verFin()?`<div class="card" style="margin-top:14px"><h3>Financeiro do cliente</h3>
         <div class="grid g3"><div class="kpi"><div class="lbl">Recebido</div><div class="val pos">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</div></div>
         <div class="kpi"><div class="lbl">A receber</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='receita'&&!l.pago)))}</div></div>
         <div class="kpi"><div class="lbl">Custas a reembolsar</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='despesa'&&l.reembolsavel&&!l.reembolsado)))}</div></div></div></div>`:''}
       <div class="card" style="margin-top:14px"><h3>Agenda pendente</h3>${E.map(itemEvento).join('')||'<div class="empty">Nada pendente.</div>'}</div>
-      ${K.length?`<div class="card" style="margin-top:14px"><h3>Contratos gerados</h3>${K.map(k=>`<div class="list-item"><span class="grow">${esc(k.modelo||'Contrato')} <span class="muted">nº ${esc(k.numero||'')} · ${fdata(k.created_at.slice(0,10))}</span></span>${k.total?'<b>'+brl(k.total)+'</b>':''}</div>`).join('')}</div>`:''}
+      ${K.length?`<div class="card" style="margin-top:14px"><h3>Contratos gerados</h3>${K.map(k=>`<div class="list-item"><span class="grow">${esc(k.modelo||'Contrato')} <span class="muted">nº ${esc(k.numero||'')} · ${fdata(k.created_at.slice(0,10))}</span></span>${k.total&&verFin()?'<b>'+brl(k.total)+'</b>':''}</div>`).join('')}</div>`:''}
     </div>
   </div>`;
 };
@@ -207,9 +221,19 @@ window.formCliente = (id, aoSalvar) => {
     <label class="f s2"><span>Profissão</span><input id="kProf" value="${esc(c.profissao||'')}"></label>
     <label class="f"><span>Telefone</span><input id="kTel" value="${esc(c.telefone||'')}"></label>
     <label class="f"><span>E-mail</span><input id="kEmail" value="${esc(c.email||'')}"></label>
-    <label class="f s2"><span>Endereço completo (rua, nº, bairro, CEP, cidade/UF)</span><input id="kEnd" value="${esc(c.endereco||'')}"></label>
+    <div class="s2 muted" style="font-size:12px;text-transform:uppercase;margin:6px 0 6px">Endereço</div>
+    <label class="f"><span>CEP</span><input id="kCep" value="${esc(c.cep||'')}" placeholder="00000-000" inputmode="numeric"></label>
+    <div class="muted" id="kCepSt" style="align-self:end;margin-bottom:14px;font-size:12.5px">Digite o CEP para preencher o endereço.</div>
+    <label class="f"><span>Tipo de logradouro</span><select id="kTipoLog"><option value="">—</option>${TIPOS_LOG.map(t=>`<option ${c.tipo_logradouro===t?'selected':''}>${t}</option>`).join('')}</select></label>
+    <label class="f"><span>Logradouro</span><input id="kLog" value="${esc(c.logradouro||'')}" placeholder="Ex.: Safira"></label>
+    <label class="f"><span>Número</span><input id="kNum" value="${esc(c.numero||'')}" placeholder="s/n se não houver"></label>
+    <label class="f"><span>Complemento</span><input id="kComp" value="${esc(c.complemento||'')}" placeholder="Apto, casa, sala..."></label>
+    <label class="f"><span>Bairro</span><input id="kBai" value="${esc(c.bairro||'')}"></label>
     <label class="f"><span>Cidade</span><input id="kCid" value="${esc(c.cidade||'')}"></label>
-    <label class="chk" style="align-self:end"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
+    <label class="f"><span>UF</span><select id="kUf"><option value="">—</option>${UFS.map(u=>`<option ${(c.uf||'')===u?'selected':''}>${u}</option>`).join('')}</select></label>
+    <div class="s2 muted" id="kEndPrev" style="font-size:12.5px;margin:-4px 0 10px"></div>
+    ${c.endereco && !c.logradouro ? `<div class="s2 muted" style="font-size:12.5px;margin:-4px 0 10px">Endereço cadastrado antes: ${esc(c.endereco)}</div>`:''}
+    <label class="chk s2"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
     <label class="f s2"><span>Observações</span><textarea id="kObs" rows="2">${esc(c.obs||'')}</textarea></label>
   </div>
   <div class="err" id="kErr"></div>
@@ -219,10 +243,23 @@ window.formCliente = (id, aoSalvar) => {
   $('#kGen').onchange=()=>{ const g=$('#kGen').value, n=$('#kNac'); if(/^brasileir/.test(n.value)||!n.value) n.value = g==='F'?'brasileira':g==='M'?'brasileiro':'brasileiro(a)'; };
   $('#kDoc').onblur=()=>{ $('#kDoc').value=mascaraDoc($('#kDoc').value); };
   $('#kTel').onblur=()=>{ $('#kTel').value=mascaraTel($('#kTel').value); };
+  const prev=()=>{ $('#kEndPrev').textContent = 'Nos documentos: ' + (montarEndereco(lerEnd()) || '—'); };
+  ['kTipoLog','kLog','kNum','kComp','kBai','kCid','kUf','kCep'].forEach(i=>{ $('#'+i).addEventListener('input',prev); $('#'+i).addEventListener('change',prev); });
+  const buscaCep=async()=>{ const d=$('#kCep').value.replace(/\D/g,''); if(d.length!==8) return; $('#kCep').value=d.slice(0,5)+'-'+d.slice(5); $('#kCepSt').textContent='Buscando CEP...';
+    try{ const r=await fetch('https://viacep.com.br/ws/'+d+'/json/').then(x=>x.json());
+      if(r.erro){ $('#kCepSt').textContent='CEP não encontrado. Preencha à mão.'; return; }
+      let log=r.logradouro||'', tipo=''; const m=TIPOS_LOG.find(t=>log.toLowerCase().startsWith(t.toLowerCase()+' ')); if(m){ tipo=m; log=log.slice(m.length+1); }
+      if(tipo) $('#kTipoLog').value=tipo; if(log) $('#kLog').value=log; if(r.bairro) $('#kBai').value=r.bairro; if(r.localidade) $('#kCid').value=r.localidade; if(r.uf) $('#kUf').value=r.uf;
+      if(!$('#kComp').value && r.complemento) $('#kComp').value='';
+      $('#kCepSt').textContent = log ? 'Endereço preenchido. Informe o número.' : 'CEP geral da cidade: informe logradouro e bairro.'; prev(); $(log?'#kNum':'#kLog').focus();
+    }catch(e){ $('#kCepSt').textContent='Não foi possível consultar o CEP. Preencha à mão.'; } };
+  $('#kCep').addEventListener('blur',buscaCep); $('#kCep').addEventListener('input',()=>{ if($('#kCep').value.replace(/\D/g,'').length===8) buscaCep(); });
+  prev();
   $('#kOk').onclick = async () => {
     const row={tipo:$('#kTipo').value,genero:$('#kGen').value||null,nome:$('#kNome').value.trim(),documento:mascaraDoc($('#kDoc').value.trim())||null,nascimento:$('#kNasc').value||null,rg:$('#kRg').value.trim()||null,orgao_rg:$('#kOrg').value.trim()||null,
       nacionalidade:$('#kNac').value.trim()||null,estado_civil:$('#kEc').value.trim()||null,profissao:$('#kProf').value.trim()||null,telefone:mascaraTel($('#kTel').value.trim())||null,email:$('#kEmail').value.trim()||null,
-      endereco:$('#kEnd').value.trim()||null,cidade:$('#kCid').value.trim()||null,ativo:$('#kAtivo').checked,obs:$('#kObs').value.trim()||null};
+      ...lerEnd(), ativo:$('#kAtivo').checked,obs:$('#kObs').value.trim()||null};
+    row.endereco = montarEndereco(row) || (c.endereco && !row.logradouro ? c.endereco : null);
     if(!row.nome){ $('#kErr').textContent='Informe o nome.'; return; }
     const docDig=(row.documento||'').replace(/\D/g,'');
     if(docDig){ const dup=S.clientes.find(x=>x.id!==id && (x.documento||'').replace(/\D/g,'')===docDig); if(dup){ $('#kErr').textContent='Já existe cliente com este CPF/CNPJ: '+dup.nome; return; } }
@@ -289,7 +326,7 @@ VIEWS.p_processo = () => {
   const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const inval=p.numero&&!validarCNJ(p.numero);
   const campo=(r,v)=>v?`<div class="list-item"><span class="muted" style="width:150px">${r}</span><span class="grow">${v}</span></div>`:'';
-  const abas={dados:'Dados', andamentos:`Andamentos (${A.length})`}; if(pode('agenda','ver')) abas.agenda=`Agenda (${E.filter(e=>!e.concluido).length})`; if(ehDono()) abas.financeiro='Financeiro';
+  const abas={dados:'Dados', andamentos:`Andamentos (${A.length})`}; if(pode('agenda','ver')) abas.agenda=`Agenda (${E.filter(e=>!e.concluido).length})`; if(verFin()) abas.financeiro='Financeiro';
   if(!abas[S.procAba]) S.procAba='dados';
   let corpo='';
   if(S.procAba==='dados') corpo = `<div class="card">
@@ -309,8 +346,8 @@ VIEWS.p_processo = () => {
       <div class="kpi"><div class="lbl">Honorários recebidos</div><div class="val pos">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</div></div>
       <div class="kpi"><div class="lbl">A receber</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='receita'&&!l.pago)))}</div></div>
       <div class="kpi"><div class="lbl">Custas e despesas</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='despesa')))}</div></div></div>
-      ${L.length?tabelaLanc(L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data))):'<div class="empty">Nenhum lançamento vinculado a este processo.</div>'}
-      <div class="row" style="margin-top:10px"><span class="grow"></span><button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Honorário</button> <button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'despesa',reembolsavel:true,cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Custa</button></div></div>`;
+      ${L.length?(ehDono()?tabelaLanc(L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data))):tabelaFinLeitura(L)):'<div class="empty">Nenhum lançamento vinculado a este processo.</div>'}
+      ${ehDono()?`<div class="row" style="margin-top:10px"><span class="grow"></span><button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Honorário</button> <button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'despesa',reembolsavel:true,cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Custa</button></div>`:''}</div>`;
   $('#view').innerHTML = `
   <div class="filters"><button class="btn" onclick="S.view='p_processos';render()">‹ Processos</button><span class="grow"></span>
     ${pode('processos','editar')?`<button class="btn" onclick="formProcesso('${p.id}')">Editar</button>`:''}
@@ -617,8 +654,8 @@ async function abrirPdf(janela, arquivos){
 }
 
 VIEWS.p_contratos = () => {
-  $('#view').innerHTML = `<div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:75vh"><table><thead><tr><th>Data</th><th>Nº</th><th>Modelo</th><th>Cliente</th><th>Objeto</th><th class="num">Total</th></tr></thead><tbody>
-  ${S.contratos.map(k=>`<tr style="cursor:pointer" onclick="${k.cliente_id?`abrirCliente('${k.cliente_id}')`:''}"><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${esc(k.modelo||'')}</td><td>${esc(nomeCli(k.cliente_id))}</td><td>${esc(k.dados?.objeto||'')}</td><td class="num">${k.total?brl(k.total):''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhum contrato gerado ainda.</td></tr>'}
+  $('#view').innerHTML = `<div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:75vh"><table><thead><tr><th>Data</th><th>Nº</th><th>Modelo</th><th>Cliente</th><th>Objeto</th>${verFin()?'<th class="num">Total</th>':''}</tr></thead><tbody>
+  ${S.contratos.map(k=>`<tr style="cursor:pointer" onclick="${k.cliente_id?`abrirCliente('${k.cliente_id}')`:''}"><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${esc(k.modelo||'')}</td><td>${esc(nomeCli(k.cliente_id))}</td><td>${esc(k.dados?.objeto||'')}</td>${verFin()?`<td class="num">${k.total?brl(k.total):''}</td>`:''}</tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhum contrato gerado ainda.</td></tr>'}
   </tbody></table></div></div>`;
 };
 
@@ -675,6 +712,7 @@ const AREAS_PERM = [
   ['agenda','Agenda',[['ver','Ver'],['editar','Criar, editar e concluir'],['excluir','Excluir']]],
   ['documentos','Documentos',[['gerar','Gerar procuração e declarações']]],
   ['contratos','Contratos',[['ver','Ver contratos gerados'],['gerar','Gerar contratos (com valores)']]],
+  ['financeiro','Financeiro do escritório',[['ver','Ver honorários e valores de clientes e processos']]],
   ['modelos','Modelos',[['gerenciar','Enviar, trocar e excluir modelos']]],
 ];
 const PRESETS = {
@@ -760,4 +798,8 @@ async function converterPdf(token, blob){
   } finally {
     fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${item.id}`, {method:'DELETE', headers:H}).catch(()=>{});
   }
+}
+
+function tabelaFinLeitura(L){
+  return `<table><thead><tr><th>Vencimento</th><th>Descrição</th><th>Situação</th><th class="num">Valor</th></tr></thead><tbody>${L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data)).map(l=>{ const st=statusL(l); return `<tr><td>${fdata(l.vencimento||l.data)}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}</td><td><span class="pill ${st.cls}">${st.t}</span></td><td class="num">${l.tipo==='despesa'?'−':''}${brl(l.valor)}</td></tr>`; }).join('')}</tbody></table>`;
 }

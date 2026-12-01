@@ -288,8 +288,9 @@ async function iniciar(){
   }
   if(S.papel==='membro'){
     S.area='proc';
-    const [cl,pr]=await Promise.all([q(sb.from('clientes').select('*').order('nome')), q(sb.from('processos').select('*').order('numero'))]);
-    S.clientes=cl; S.processos=pr;
+    const pf=S.membro.permissoes||{};
+    const [cl,pr,la]=await Promise.all([pf.clientes?.ver?q(sb.from('clientes').select('*').order('nome')):[], pf.processos?.ver?q(sb.from('processos').select('*').order('numero')):[], pf.financeiro?.ver?q(sb.from('lancamentos').select('*').eq('escopo','escritorio')):[]]);
+    S.clientes=cl; S.processos=pr; S.lanc=la;
     $('#userEmail').textContent = (S.membro.nome||'')+' · '+S.user.email;
   } else {
     await carregar();
@@ -1198,6 +1199,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=5"></script>
+<script src="processos.js?v=7"></script>
 </body>
 </html>
