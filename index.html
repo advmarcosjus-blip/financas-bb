@@ -276,8 +276,24 @@ sb.auth.onAuthStateChange((_ev, session) => {
 async function iniciar(){
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#userEmail').textContent = S.user.email;
-  await carregar();
-  await semearCategorias();
+  const [rd, rm] = await Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]);
+  S.donoId = rd.data; S.membro = rm.data;
+  S.papel = S.user.id===S.donoId ? 'dono' : (S.membro && S.membro.ativo ? 'membro' : 'sem');
+  if(S.papel==='sem'){
+    document.querySelector('.area-switch').classList.add('hidden'); document.querySelector('.escopo-switch').classList.add('hidden');
+    $('#nav').innerHTML=''; $('#title').textContent='Acesso pendente'; $('#tagEsc').textContent=''; $('#periodoBox').classList.add('hidden'); $('#btnNovo').classList.add('hidden');
+    $('#view').innerHTML='<div class="card"><h3>Seu acesso ainda não foi liberado</h3><p>Peça ao administrador do escritório para cadastrar o seu e-mail ('+esc(S.user.email)+') em Usuários. Depois, saia e entre de novo.</p></div>';
+    return;
+  }
+  if(S.papel==='membro'){
+    S.area='proc';
+    const [cl,pr]=await Promise.all([q(sb.from('clientes').select('*').order('nome')), q(sb.from('processos').select('*').order('numero'))]);
+    S.clientes=cl; S.processos=pr;
+    $('#userEmail').textContent = (S.membro.nome||'')+' · '+S.user.email;
+  } else {
+    await carregar();
+    await semearCategorias();
+  }
   if(window.carregarProc) await carregarProc();
   if(S.area==='proc') S.view=S.viewProc;
   render();
@@ -359,12 +375,14 @@ function vencFatura(cartao, mesF){
 
 /* ================= RENDER ================= */
 function render(){
+  if(S.papel==='membro') S.area='proc';
   const proc = S.area==='proc' && window.NAV_PROC;
+  document.querySelector('.area-switch').classList.toggle('hidden', S.papel==='membro');
   document.body.className = 'esc-'+S.escopo + (proc?' area-proc':'');
   document.querySelectorAll('.area-switch button').forEach(b=>b.classList.toggle('on', b.dataset.area===(proc?'proc':'fin')));
   document.querySelector('.escopo-switch').classList.toggle('hidden', !!proc);
   document.querySelectorAll('.escopo-switch button').forEach(b=>b.classList.toggle('on', b.dataset.esc===S.escopo));
-  const navList = proc ? NAV_PROC : NAV;
+  const navList = proc ? NAV_PROC.filter(n=>!n.perm || pode(...n.perm)) : NAV;
   if(!VIEWS[S.view] || (proc && !S.view.startsWith('p_')) || (!proc && S.view.startsWith('p_'))) S.view = proc ? 'p_painel' : 'painel';
   const item = navList.find(n=>n.id===S.view);
   if(item?.only && item.only!==S.escopo) S.view='painel';
@@ -1179,6 +1197,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=2"></script>
+<script src="processos.js?v=3"></script>
 </body>
 </html>

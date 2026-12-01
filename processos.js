@@ -3,15 +3,19 @@
    Clientes (cadastro único), processos, andamentos, agenda e documentos.
    ===================================================================== */
 
+window.pode = (area, acao) => S.papel==='dono' || !!(S.membro && S.membro.ativo && S.membro.permissoes && S.membro.permissoes[area] && S.membro.permissoes[area][acao]);
+const ehDono = () => S.papel==='dono';
 window.NAV_PROC = [
   {id:'p_painel', t:'Painel'},
-  {id:'p_clientes', t:'Clientes'},
-  {id:'p_processos', t:'Processos'},
-  {id:'p_agenda', t:'Agenda'},
+  {id:'p_clientes', t:'Clientes', perm:['clientes','ver']},
+  {id:'p_processos', t:'Processos', perm:['processos','ver']},
+  {id:'p_agenda', t:'Agenda', perm:['agenda','ver']},
   {sep:'Documentos'},
-  {id:'p_documentos', t:'Gerar documentos'},
-  {id:'p_contratos', t:'Contratos gerados'},
-  {id:'p_modelos', t:'Modelos'},
+  {id:'p_documentos', t:'Gerar documentos', perm:['documentos','gerar']},
+  {id:'p_contratos', t:'Contratos gerados', perm:['contratos','ver']},
+  {id:'p_modelos', t:'Modelos', perm:['modelos','gerenciar']},
+  {sep:'Administração', perm:['admin','x']},
+  {id:'p_usuarios', t:'Usuários', perm:['admin','x']},
 ];
 window.PROC_PAI = { p_cliente:'p_clientes', p_processo:'p_processos' };
 
@@ -30,13 +34,15 @@ const CF = {busca:'', ativo:'1'};
 const AG = {tipo:'', concluidos:false};
 
 window.carregarProc = async () => {
-  const [a,e,m,c] = await Promise.all([
-    q(sb.from('andamentos').select('*').order('data',{ascending:false})),
-    q(sb.from('eventos').select('*').order('data')),
-    q(sb.from('modelos').select('*').order('ordem').order('nome')),
-    q(sb.from('contratos').select('*').order('created_at',{ascending:false})),
+  const vazio = Promise.resolve([]);
+  const [a,e,m,c,mb] = await Promise.all([
+    pode('processos','ver') ? q(sb.from('andamentos').select('*').order('data',{ascending:false})) : vazio,
+    pode('agenda','ver') ? q(sb.from('eventos').select('*').order('data')) : vazio,
+    (pode('documentos','gerar')||pode('modelos','gerenciar')) ? q(sb.from('modelos').select('*').order('ordem').order('nome')) : vazio,
+    pode('contratos','ver') ? q(sb.from('contratos').select('*').order('created_at',{ascending:false})) : vazio,
+    ehDono() ? q(sb.from('membros').select('*').order('nome')) : vazio,
   ]);
-  Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c});
+  Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c, membros:mb});
 };
 
 window.tituloProc = () => {
@@ -48,12 +54,13 @@ window.tituloProc = () => {
 window.botaoNovoProc = () => {
   const b=$('#btnNovo'); b.classList.remove('hidden');
   const map = {
-    p_painel:['+ Prazo / compromisso',()=>formEvento()],
-    p_clientes:['+ Cliente',()=>formCliente()],
-    p_cliente:['+ Processo',()=>formProcesso(null,{cliente_id:S.cliAtual})],
-    p_processos:['+ Processo',()=>formProcesso()],
-    p_processo:['+ Andamento',()=>formAndamento(S.procAtual)],
-    p_agenda:['+ Prazo / compromisso',()=>formEvento()],
+    p_painel: pode('agenda','editar') && ['+ Prazo / compromisso',()=>formEvento()],
+    p_clientes: pode('clientes','editar') && ['+ Cliente',()=>formCliente()],
+    p_cliente: pode('processos','editar') && ['+ Processo',()=>formProcesso(null,{cliente_id:S.cliAtual})],
+    p_processos: pode('processos','editar') && ['+ Processo',()=>formProcesso()],
+    p_processo: pode('processos','editar') && ['+ Andamento',()=>formAndamento(S.procAtual)],
+    p_agenda: pode('agenda','editar') && ['+ Prazo / compromisso',()=>formEvento()],
+    p_usuarios: ehDono() && ['+ Usuário',()=>formMembro()],
   };
   const it = map[S.view];
   if(!it){ b.classList.add('hidden'); return; }
@@ -125,8 +132,8 @@ VIEWS.p_painel = () => {
 };
 function itemEvento(e){
   const st=evStatus(e), p=byId(S.processos,e.processo_id);
-  return `<div class="list-item"><input type="checkbox" ${e.concluido?'checked':''} title="Concluído" onchange="concluirEvento('${e.id}',this.checked)">
-    <span class="grow" style="cursor:pointer" onclick="formEvento('${e.id}')"><b>${esc(e.titulo)}</b> <span class="pill neu">${TIPOS_EV[e.tipo]||e.tipo}</span><br>
+  return `<div class="list-item"><input type="checkbox" ${e.concluido?'checked':''} ${pode('agenda','editar')?'':'disabled'} title="Concluído" onchange="concluirEvento('${e.id}',this.checked)">
+    <span class="grow" style="cursor:pointer" onclick="${pode('agenda','editar')?`formEvento('${e.id}')`:''}"><b>${esc(e.titulo)}</b> <span class="pill neu">${TIPOS_EV[e.tipo]||e.tipo}</span><br>
     <span class="muted">${fdata(e.data)}${e.hora?' às '+e.hora.slice(0,5):''}${p?' · '+esc(p.numero||p.acao||''):''}${(e.cliente_id||p?.cliente_id)?' · '+esc(nomeCli(e.cliente_id||p.cliente_id)):''}</span></span>
     <span class="pill ${st.cls}">${st.t}</span></div>`;
 }
@@ -139,7 +146,7 @@ VIEWS.p_clientes = () => {
     <input id="cfB" data-fid="cfB" placeholder="Buscar por nome, CPF, telefone, cidade..." value="${esc(CF.busca)}" style="min-width:300px">
     <select id="cfA"><option value="1">Ativos</option><option value="0">Inativos</option><option value="">Todos</option></select>
     <span class="grow"></span><span class="muted" id="cfN"></span></div>
-  <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Cliente</th><th>CPF / CNPJ</th><th>Contato</th><th>Cidade</th><th class="num">Processos</th><th class="num">A receber</th></tr></thead><tbody id="cfBody"></tbody></table></div></div>`;
+  <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Cliente</th><th>CPF / CNPJ</th><th>Contato</th><th>Cidade</th><th class="num">Processos</th>${ehDono()?'<th class="num">A receber</th>':''}</tr></thead><tbody id="cfBody"></tbody></table></div></div>`;
   $('#cfA').value=CF.ativo;
   const pintar=()=>{
     const b=CF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,'');
@@ -147,7 +154,7 @@ VIEWS.p_clientes = () => {
     if(b) C=C.filter(c=>(c.nome+' '+(c.cidade||'')+' '+(c.email||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
     $('#cfN').textContent=C.length+' cliente(s)';
     $('#cfBody').innerHTML = C.map(c=>{ const aR=S.lanc.filter(l=>l.cliente_id===c.id&&l.tipo==='receita'&&!l.pago).reduce((s,l)=>s+Number(l.valor),0);
-      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}</td><td class="num">${procsDoCli(c.id).length||''}</td><td class="num">${aR?brl(aR):''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente.</td></tr>';
+      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}</td><td class="num">${procsDoCli(c.id).length||''}</td>${ehDono()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente.</td></tr>';
   };
   $('#cfB').oninput=()=>{ CF.busca=$('#cfB').value; pintar(); };
   $('#cfA').onchange=()=>{ CF.ativo=$('#cfA').value; pintar(); };
@@ -164,9 +171,9 @@ VIEWS.p_cliente = () => {
   const campo=(r,v)=>v?`<div class="list-item"><span class="muted" style="width:150px">${r}</span><span class="grow">${esc(v)}</span></div>`:'';
   $('#view').innerHTML = `
   <div class="filters"><button class="btn" onclick="S.view='p_clientes';render()">‹ Clientes</button><span class="grow"></span>
-    <button class="btn" onclick="formCliente('${c.id}')">Editar cadastro</button>
-    <button class="btn" onclick="gerarPara('${c.id}')">Gerar documento</button>
-    <button class="btn" onclick="S.area='fin';lsSet('fbb_area','fin');S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${c.id}'});render()">Lançar honorário</button></div>
+    ${pode('clientes','editar')?`<button class="btn" onclick="formCliente('${c.id}')">Editar cadastro</button>`:''}
+    ${pode('documentos','gerar')?`<button class="btn" onclick="gerarPara('${c.id}')">Gerar documento</button>`:''}
+    ${ehDono()?`<button class="btn" onclick="S.area='fin';lsSet('fbb_area','fin');S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${c.id}'});render()">Lançar honorário</button>`:''}</div>
   <div class="grid g2">
     <div class="card"><h3>Cadastro</h3>
       ${campo('CPF / CNPJ',c.documento)}${campo('RG',c.rg?(c.rg+(c.orgao_rg?' · '+c.orgao_rg:'')):'')}${campo('Nacionalidade',c.nacionalidade)}${campo('Estado civil',c.estado_civil)}${campo('Profissão',c.profissao)}
@@ -174,10 +181,10 @@ VIEWS.p_cliente = () => {
       ${!c.cpf && !c.documento?'<p class="muted">Cadastro incompleto: preencha CPF, RG e endereço para gerar documentos.</p>':''}</div>
     <div>
       <div class="card"><h3>Processos (${P.length})</h3>${P.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><span class="grow"><b>${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(p.numero||'sem número')}${p.comarca?' · '+esc(p.comarca):''}</span></span>${pillStatus(p.status)}</div>`).join('')||'<div class="empty">Nenhum processo.</div>'}</div>
-      <div class="card" style="margin-top:14px"><h3>Financeiro do cliente</h3>
+      ${ehDono()?`<div class="card" style="margin-top:14px"><h3>Financeiro do cliente</h3>
         <div class="grid g3"><div class="kpi"><div class="lbl">Recebido</div><div class="val pos">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</div></div>
         <div class="kpi"><div class="lbl">A receber</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='receita'&&!l.pago)))}</div></div>
-        <div class="kpi"><div class="lbl">Custas a reembolsar</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='despesa'&&l.reembolsavel&&!l.reembolsado)))}</div></div></div></div>
+        <div class="kpi"><div class="lbl">Custas a reembolsar</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='despesa'&&l.reembolsavel&&!l.reembolsado)))}</div></div></div></div>`:''}
       <div class="card" style="margin-top:14px"><h3>Agenda pendente</h3>${E.map(itemEvento).join('')||'<div class="empty">Nada pendente.</div>'}</div>
       ${K.length?`<div class="card" style="margin-top:14px"><h3>Contratos gerados</h3>${K.map(k=>`<div class="list-item"><span class="grow">${esc(k.modelo||'Contrato')} <span class="muted">nº ${esc(k.numero||'')} · ${fdata(k.created_at.slice(0,10))}</span></span>${k.total?'<b>'+brl(k.total)+'</b>':''}</div>`).join('')}</div>`:''}
     </div>
@@ -206,7 +213,7 @@ window.formCliente = (id, aoSalvar) => {
     <label class="f s2"><span>Observações</span><textarea id="kObs" rows="2">${esc(c.obs||'')}</textarea></label>
   </div>
   <div class="err" id="kErr"></div>
-  <div class="modal-actions">${id?'<button class="btn danger" id="kDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="kOk">Salvar</button></div>`);
+  <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="kDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="kOk">Salvar</button></div>`);
   $('#kTipo').value=c.tipo||'PF'; $('#kGen').value=c.genero||'';
   const ajusta=()=>{ $('#kDocL').textContent = $('#kTipo').value==='PJ'?'CNPJ':'CPF'; }; $('#kTipo').onchange=ajusta; ajusta();
   $('#kGen').onchange=()=>{ const g=$('#kGen').value, n=$('#kNac'); if(/^brasileir/.test(n.value)||!n.value) n.value = g==='F'?'brasileira':g==='M'?'brasileiro':'brasileiro(a)'; };
@@ -226,7 +233,7 @@ window.formCliente = (id, aoSalvar) => {
     fecharModal(); toast('Cliente salvo.');
     if(aoSalvar) aoSalvar(novo); else render();
   };
-  if(id) $('#kDel').onclick=()=>confirmar('Excluir este cliente? Os processos dele também serão excluídos. Os lançamentos financeiros continuam, sem o vínculo. Se ele apenas encerrou o atendimento, prefira desmarcar "Cliente ativo".', async()=>{
+  if(id&&$('#kDel')) $('#kDel').onclick=()=>confirmar('Excluir este cliente? Os processos dele também serão excluídos. Os lançamentos financeiros continuam, sem o vínculo. Se ele apenas encerrou o atendimento, prefira desmarcar "Cliente ativo".', async()=>{
     await q(sb.from('clientes').delete().eq('id',id));
     S.clientes=S.clientes.filter(x=>x.id!==id); const pids=S.processos.filter(p=>p.cliente_id===id).map(p=>p.id);
     S.processos=S.processos.filter(p=>p.cliente_id!==id); S.andamentos=S.andamentos.filter(a=>!pids.includes(a.processo_id));
@@ -282,7 +289,8 @@ VIEWS.p_processo = () => {
   const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const inval=p.numero&&!validarCNJ(p.numero);
   const campo=(r,v)=>v?`<div class="list-item"><span class="muted" style="width:150px">${r}</span><span class="grow">${v}</span></div>`:'';
-  const abas={dados:'Dados', andamentos:`Andamentos (${A.length})`, agenda:`Agenda (${E.filter(e=>!e.concluido).length})`, financeiro:'Financeiro'};
+  const abas={dados:'Dados', andamentos:`Andamentos (${A.length})`}; if(pode('agenda','ver')) abas.agenda=`Agenda (${E.filter(e=>!e.concluido).length})`; if(ehDono()) abas.financeiro='Financeiro';
+  if(!abas[S.procAba]) S.procAba='dados';
   let corpo='';
   if(S.procAba==='dados') corpo = `<div class="card">
       ${campo('Número', p.numero?`<b>${esc(p.numero)}</b> <button class="btn sm" onclick="copiar('${esc(p.numero)}')">Copiar</button>${inval?' <span class="pill late">dígito verificador não confere</span>':''}`:'<span class="muted">sem número (aguardando distribuição)</span>')}
@@ -294,9 +302,9 @@ VIEWS.p_processo = () => {
       ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Etiquetas', (p.etiquetas||[]).map(e=>`<span class="pill neu">${esc(e)}</span>`).join(' '))}
       ${campo('Observações', esc(p.obs||p.descricao||'').replace(/\n/g,'<br>'))}</div>`;
   if(S.procAba==='andamentos') corpo = `<div class="card">
-      <div class="row" style="margin-bottom:8px"><span class="grow muted">Linha do tempo do processo. Registre aqui decisões, intimações, petições e anotações.</span><button class="btn sm pri" onclick="formAndamento('${p.id}')">+ Andamento</button></div>
-      ${A.map(a=>`<div class="list-item" style="align-items:flex-start"><span style="width:90px" class="muted">${fdata(a.data)}</span><span class="grow"><span class="pill neu">${TIPOS_AND[a.tipo]||a.tipo}</span><br>${esc(a.descricao).replace(/\n/g,'<br>')}</span><button class="btn sm" onclick="formAndamento('${p.id}','${a.id}')">Editar</button></div>`).join('')||'<div class="empty">Nenhum andamento registrado.</div>'}</div>`;
-  if(S.procAba==='agenda') corpo = `<div class="card"><div class="row" style="margin-bottom:8px"><span class="grow"></span><button class="btn sm pri" onclick="formEvento(null,{processo_id:'${p.id}'})">+ Prazo / compromisso</button></div>${E.map(itemEvento).join('')||'<div class="empty">Nada na agenda deste processo.</div>'}</div>`;
+      <div class="row" style="margin-bottom:8px"><span class="grow muted">Linha do tempo do processo. Registre aqui decisões, intimações, petições e anotações.</span>${pode('processos','editar')?`<button class="btn sm pri" onclick="formAndamento('${p.id}')">+ Andamento</button>`:''}</div>
+      ${A.map(a=>`<div class="list-item" style="align-items:flex-start"><span style="width:90px" class="muted">${fdata(a.data)}</span><span class="grow"><span class="pill neu">${TIPOS_AND[a.tipo]||a.tipo}</span><br>${esc(a.descricao).replace(/\n/g,'<br>')}</span>${pode('processos','editar')?`<button class="btn sm" onclick="formAndamento('${p.id}','${a.id}')">Editar</button>`:''}</div>`).join('')||'<div class="empty">Nenhum andamento registrado.</div>'}</div>`;
+  if(S.procAba==='agenda') corpo = `<div class="card"><div class="row" style="margin-bottom:8px"><span class="grow"></span>${pode('agenda','editar')?`<button class="btn sm pri" onclick="formEvento(null,{processo_id:'${p.id}'})">+ Prazo / compromisso</button>`:''}</div>${E.map(itemEvento).join('')||'<div class="empty">Nada na agenda deste processo.</div>'}</div>`;
   if(S.procAba==='financeiro') corpo = `<div class="card"><div class="grid g3" style="margin-bottom:12px">
       <div class="kpi"><div class="lbl">Honorários recebidos</div><div class="val pos">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</div></div>
       <div class="kpi"><div class="lbl">A receber</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='receita'&&!l.pago)))}</div></div>
@@ -305,9 +313,9 @@ VIEWS.p_processo = () => {
       <div class="row" style="margin-top:10px"><span class="grow"></span><button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Honorário</button> <button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'despesa',reembolsavel:true,cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Custa</button></div></div>`;
   $('#view').innerHTML = `
   <div class="filters"><button class="btn" onclick="S.view='p_processos';render()">‹ Processos</button><span class="grow"></span>
-    <button class="btn" onclick="formProcesso('${p.id}')">Editar</button>
-    <button class="btn" onclick="gerarPara('${p.cliente_id||''}','${p.id}')">Gerar documento</button>
-    <button class="btn" onclick="formEvento(null,{processo_id:'${p.id}'})">+ Prazo</button></div>
+    ${pode('processos','editar')?`<button class="btn" onclick="formProcesso('${p.id}')">Editar</button>`:''}
+    ${pode('documentos','gerar')?`<button class="btn" onclick="gerarPara('${p.cliente_id||''}','${p.id}')">Gerar documento</button>`:''}
+    ${pode('agenda','editar')?`<button class="btn" onclick="formEvento(null,{processo_id:'${p.id}'})">+ Prazo</button>`:''}</div>
   <div class="card" style="margin-bottom:14px"><div class="row"><span class="grow"><span class="muted">${esc(p.numero||'sem número')}</span><br><b style="font-size:17px">${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(c?.nome||'')}${p.parte_contraria?' x '+esc(p.parte_contraria):''}</span></span>${pillStatus(p.status)}</div></div>
   <div class="seg" style="margin-bottom:14px">${Object.entries(abas).map(([k,v])=>`<button class="${S.procAba===k?'on':''}" onclick="S.procAba='${k}';VIEWS.p_processo()">${v}</button>`).join('')}</div>
   ${corpo}`;
@@ -319,7 +327,7 @@ window.formProcesso = (id, pre={}) => {
   const varas=[...new Set(S.processos.map(x=>x.vara).filter(Boolean))].sort();
   abrirModal(`<h3>${id?'Editar':'Novo'} processo</h3>
   <div class="fgrid">
-    <label class="f s2"><span>Cliente</span><div class="row"><select id="xCli" class="grow" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><option value="">—</option>${S.clientes.filter(c=>c.ativo!==false||c.id===p.cliente_id).map(c=>`<option value="${c.id}" ${c.id===p.cliente_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select><button class="btn sm" id="xNovoCli" type="button">Novo</button></div></label>
+    <label class="f s2"><span>Cliente</span><div class="row"><select id="xCli" class="grow" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><option value="">—</option>${S.clientes.filter(c=>c.ativo!==false||c.id===p.cliente_id).map(c=>`<option value="${c.id}" ${c.id===p.cliente_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select>${pode('clientes','editar')?'<button class="btn sm" id="xNovoCli" type="button">Novo</button>':''}</div></label>
     <label class="f"><span>Número (CNJ)</span><input id="xNum" value="${esc(p.numero||'')}" placeholder="0000000-00.0000.0.00.0000"></label>
     <label class="f"><span>Situação</span><select id="xSt">${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}" ${p.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label class="f s2"><span>Ação / classe</span><input id="xAcao" value="${esc(p.acao||p.descricao||'')}" placeholder="Ex.: Ação de alimentos"></label>
@@ -335,9 +343,9 @@ window.formProcesso = (id, pre={}) => {
     <label class="chk s2"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
     <label class="f s2"><span>Observações</span><textarea id="xObs" rows="3">${esc(p.obs||'')}</textarea></label>
   </div><div class="err" id="xErr"></div>
-  <div class="modal-actions">${id?'<button class="btn danger" id="xDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="xOk">Salvar</button></div>`);
+  <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="xDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="xOk">Salvar</button></div>`);
   const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:$('#xEtq').value.split(',').map(s=>s.trim()).filter(Boolean),segredo:$('#xSeg').checked,obs:$('#xObs').value,status:$('#xSt').value});
-  $('#xNovoCli').onclick=()=>{ const st=estado(); formCliente(null, novo=>formProcesso(id, Object.assign(st,{cliente_id:novo.id}))); };
+  if($('#xNovoCli')) $('#xNovoCli').onclick=()=>{ const st=estado(); formCliente(null, novo=>formProcesso(id, Object.assign(st,{cliente_id:novo.id}))); };
   $('#xNum').onblur=()=>{ const v=mascaraCNJ($('#xNum').value.trim()); $('#xNum').value=v; $('#xErr').textContent = v && !validarCNJ(v) ? 'Atenção: o dígito verificador deste número não confere. Confira antes de salvar.' : ''; };
   $('#xOk').onclick = async () => {
     const st=estado();
@@ -350,7 +358,7 @@ window.formProcesso = (id, pre={}) => {
     else { const d=await q(sb.from('processos').insert(row).select()); S.processos.push(d[0]); pid=d[0].id; }
     fecharModal(); toast('Processo salvo.'); abrirProcesso(pid);
   };
-  if(id) $('#xDel').onclick=()=>confirmar('Excluir este processo e todos os andamentos dele? A agenda e os lançamentos financeiros continuam, sem o vínculo.',async()=>{
+  if(id&&$('#xDel')) $('#xDel').onclick=()=>confirmar('Excluir este processo e todos os andamentos dele? A agenda e os lançamentos financeiros continuam, sem o vínculo.',async()=>{
     await q(sb.from('processos').delete().eq('id',id));
     S.processos=S.processos.filter(x=>x.id!==id); S.andamentos=S.andamentos.filter(a=>a.processo_id!==id);
     S.eventos.forEach(e=>{ if(e.processo_id===id) e.processo_id=null; }); S.lanc.forEach(l=>{ if(l.processo_id===id) l.processo_id=null; });
@@ -364,7 +372,7 @@ window.formAndamento = (pid, id) => {
   <label class="f"><span>Tipo</span><select id="aTipo">${Object.entries(TIPOS_AND).map(([k,v])=>`<option value="${k}" ${a.tipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
   <label class="f s2"><span>Descrição</span><textarea id="aDesc" rows="5">${esc(a.descricao)}</textarea></label></div>
   ${!id?`<label class="chk"><input type="checkbox" id="aPrazo"> Criar prazo na agenda a partir deste andamento</label>`:''}
-  <div class="modal-actions">${id?'<button class="btn danger" id="aDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="aOk">Salvar</button></div>`);
+  <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="aDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="aOk">Salvar</button></div>`);
   $('#aOk').onclick = async () => {
     const row={processo_id:pid,data:$('#aData').value,tipo:$('#aTipo').value,descricao:$('#aDesc').value.trim()};
     if(!row.descricao||!dataValida(row.data)){ toast('Preencha data e descrição.'); return; }
@@ -375,7 +383,7 @@ window.formAndamento = (pid, id) => {
     fecharModal(); toast('Andamento salvo.');
     if(criarPrazo) formEvento(null,{processo_id:pid,tipo:'prazo',titulo:'',descricao:row.descricao}); else { S.procAba='andamentos'; render(); }
   };
-  if(id) $('#aDel').onclick=()=>confirmar('Excluir este andamento?',async()=>{ await q(sb.from('andamentos').delete().eq('id',id)); S.andamentos=S.andamentos.filter(x=>x.id!==id); render(); });
+  if(id&&$('#aDel')) $('#aDel').onclick=()=>confirmar('Excluir este andamento?',async()=>{ await q(sb.from('andamentos').delete().eq('id',id)); S.andamentos=S.andamentos.filter(x=>x.id!==id); render(); });
 };
 
 /* =====================================================================
@@ -416,7 +424,7 @@ window.formEvento = (id, pre={}) => {
     <label class="f s2"><span>Local / link</span><input id="eLoc" value="${esc(e.local||'')}"></label>
     <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3">${esc(e.descricao||'')}</textarea></label>
   </div><div class="err" id="eErr"></div>
-  <div class="modal-actions">${id?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="eOk">Salvar</button></div>`);
+  <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="eOk">Salvar</button></div>`);
   if(!id) $('#eCalc').onclick=()=>{ const n=Number($('#eDU').value); if(!(n>0)) return; const r=somarDiasUteis($('#eBase').value,n); $('#eData').value=r; $('#eCalcR').textContent='→ '+fdata(r); };
   $('#eOk').onclick = async () => {
     const pid=$('#eProc').value||null, pr=byId(S.processos,pid);
@@ -427,7 +435,7 @@ window.formEvento = (id, pre={}) => {
     else { const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); }
     fecharModal(); toast('Salvo na agenda.'); render();
   };
-  if(id) $('#eDel').onclick=()=>confirmar('Excluir este compromisso?',async()=>{ await q(sb.from('eventos').delete().eq('id',id)); S.eventos=S.eventos.filter(x=>x.id!==id); render(); });
+  if(id&&$('#eDel')) $('#eDel').onclick=()=>confirmar('Excluir este compromisso?',async()=>{ await q(sb.from('eventos').delete().eq('id',id)); S.eventos=S.eventos.filter(x=>x.id!==id); render(); });
 };
 
 /* =====================================================================
@@ -470,8 +478,8 @@ VIEWS.p_documentos = () => {
     <div class="fgrid"><label class="f"><span>Cidade</span><input id="dCid" value="Diamantina" list="dlCid"><datalist id="dlCid"><option value="Diamantina"><option value="Montes Claros"><option value="Turmalina"></datalist></label>
     <label class="f"><span>Data do documento</span><input id="dData" type="date" value="${hoje()}"></label></div>
     <h3 style="margin-top:8px">2. Documentos</h3>
-    ${Object.entries(cats).map(([k,t])=>{ const M=S.modelos.filter(m=>m.categoria===k); return M.length?`<div class="muted" style="font-size:12px;text-transform:uppercase;margin:8px 0 4px">${t}</div>`+M.map(m=>`<label class="chk"><input type="${k==='contrato'?'radio':'checkbox'}" name="${k==='contrato'?'dCtr':'dDoc'}" value="${m.id}"> ${esc(m.nome)}</label>`).join(''):''; }).join('')}
-    ${S.modelos.some(m=>m.categoria==='contrato')?`<label class="chk"><input type="radio" name="dCtr" value="" checked> Nenhum contrato</label>`:''}
+    ${Object.entries(cats).map(([k,t])=>{ const M=S.modelos.filter(m=>m.categoria===k && (k!=='contrato'||pode('contratos','gerar'))); return M.length?`<div class="muted" style="font-size:12px;text-transform:uppercase;margin:8px 0 4px">${t}</div>`+M.map(m=>`<label class="chk"><input type="${k==='contrato'?'radio':'checkbox'}" name="${k==='contrato'?'dCtr':'dDoc'}" value="${m.id}"> ${esc(m.nome)}</label>`).join(''):''; }).join('')}
+    ${S.modelos.some(m=>m.categoria==='contrato')&&pode('contratos','gerar')?`<label class="chk"><input type="radio" name="dCtr" value="" checked> Nenhum contrato</label>`:''}
   </div>
   <div class="card" id="dCtrBox"><h3>3. Dados do contrato</h3><div class="muted">Escolha um contrato à esquerda para preencher valores e condições.</div></div>
   </div>
@@ -493,7 +501,7 @@ VIEWS.p_documentos = () => {
   let ctrTags=new Set();
   async function montaCtr(){
     const mid=document.querySelector('input[name=dCtr]:checked')?.value; const box=$('#dCtrBox');
-    $('#dLancW').classList.toggle('hidden',!mid);
+    $('#dLancW').classList.toggle('hidden',!mid || !ehDono());
     if(!mid){ box.innerHTML='<h3>3. Dados do contrato</h3><div class="muted">Escolha um contrato à esquerda para preencher valores e condições.</div>'; ctrTags=new Set(); return; }
     const m=byId(S.modelos,mid); box.innerHTML='<h3>3. Dados do contrato</h3><div class="muted">Carregando modelo...</div>';
     ctrTags=tagsDoModelo(await baixarModelo(m));
@@ -575,7 +583,7 @@ VIEWS.p_documentos = () => {
     const pid=$('#dProc').value||null;
     const {_tot,_ent,_n,_vp,_ve,_v1,itens,...resto}=d;
     const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
-    if($('#dLanc').checked && _tot>0){
+    if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
       const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',obs:'Contrato nº '+(d.numero_contrato||'')};
       const rows=[];
@@ -612,12 +620,13 @@ VIEWS.p_contratos = () => {
 
 /* ---------- MODELOS ---------- */
 VIEWS.p_modelos = () => {
-  $('#view').innerHTML = `<div class="card" style="margin-bottom:14px"><h3>Enviar modelos (.docx)</h3>
+  const gere=pode('modelos','gerenciar');
+  $('#view').innerHTML = `<div class="card ${gere?'':'hidden'}" style="margin-bottom:14px"><h3>Enviar modelos (.docx)</h3>
     <p class="muted" style="margin-top:0">Marque no Word os campos variáveis com chaves, por exemplo <code>{nome}</code>, <code>{cpf}</code>, <code>{endereco}</code>, <code>{data_extenso}</code>. Arquivos cujo nome começa com "Contrato" entram como contrato.</p>
     <input type="file" id="mFile" accept=".docx" multiple> <button class="btn pri" id="mEnviar">Enviar</button> <span id="mSt" class="muted"></span></div>
   <div class="card" style="padding:0"><table><thead><tr><th>Modelo</th><th>Tipo</th><th>Campos</th><th></th></tr></thead><tbody>
   ${S.modelos.map(m=>`<tr><td><b>${esc(m.nome)}</b></td><td>${m.categoria==='contrato'?'Contrato':'Procuração / declaração'}</td><td class="muted" id="mt_${m.id}" style="font-size:12px">…</td>
-    <td class="num"><button class="btn sm" onclick="baixarModeloOriginal('${m.id}')">Baixar</button> <button class="btn sm" onclick="renomearModelo('${m.id}')">Editar</button> <button class="btn sm danger" onclick="excluirModelo('${m.id}')">Excluir</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhum modelo.</td></tr>'}
+    <td class="num"><button class="btn sm" onclick="baixarModeloOriginal('${m.id}')">Baixar</button> ${gere?`<button class="btn sm" onclick="renomearModelo('${m.id}')">Editar</button> <button class="btn sm danger" onclick="excluirModelo('${m.id}')">Excluir</button>`:''}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhum modelo.</td></tr>'}
   </tbody></table></div>`;
   S.modelos.forEach(async m=>{ try{ const t=[...tagsDoModelo(await baixarModelo(m))]; const el=$('#mt_'+m.id); if(el) el.textContent=t.join(', '); }catch(e){} });
   $('#mEnviar').onclick = async () => {
@@ -625,7 +634,7 @@ VIEWS.p_modelos = () => {
     let n=0;
     for(const f of files){
       $('#mSt').textContent=`Enviando ${f.name}...`;
-      const path=`${S.user.id}/${uuid()}.docx`;
+      const path=`${S.donoId}/${uuid()}.docx`;
       const {error}=await sb.storage.from('modelos').upload(path,f,{contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
       if(error){ toast('Erro: '+error.message); continue; }
       const nome=f.name.replace(/\.docx$/i,'');
@@ -652,3 +661,62 @@ window.excluirModelo = id => confirmar('Excluir este modelo? Os documentos já g
 
 /* ao trocar de área pelo menu, render() já cuida; se o app já iniciou antes deste arquivo carregar, recarrega */
 if(S.user){ carregarProc().then(()=>{ if(S.area==='proc') render(); }); }
+
+/* =====================================================================
+   USUÁRIOS E PERMISSÕES (só o administrador)
+   ===================================================================== */
+const AREAS_PERM = [
+  ['clientes','Clientes',[['ver','Ver'],['editar','Cadastrar e editar'],['excluir','Excluir']]],
+  ['processos','Processos e andamentos',[['ver','Ver'],['editar','Cadastrar e editar'],['excluir','Excluir']]],
+  ['agenda','Agenda',[['ver','Ver'],['editar','Criar, editar e concluir'],['excluir','Excluir']]],
+  ['documentos','Documentos',[['gerar','Gerar procuração e declarações']]],
+  ['contratos','Contratos',[['ver','Ver contratos gerados'],['gerar','Gerar contratos (com valores)']]],
+  ['modelos','Modelos',[['gerenciar','Enviar, trocar e excluir modelos']]],
+];
+const PRESETS = {
+  leitura:{clientes:{ver:true},processos:{ver:true},agenda:{ver:true}},
+  operador:{clientes:{ver:true,editar:true},processos:{ver:true,editar:true},agenda:{ver:true,editar:true},documentos:{gerar:true}},
+  completo:{clientes:{ver:true,editar:true,excluir:true},processos:{ver:true,editar:true,excluir:true},agenda:{ver:true,editar:true,excluir:true},documentos:{gerar:true},contratos:{ver:true,gerar:true},modelos:{gerenciar:true}},
+};
+function resumoPerm(p){
+  const out=[]; AREAS_PERM.forEach(([k,t,acs])=>{ const on=acs.filter(([a])=>p?.[k]?.[a]).map(x=>x[1].split(' ')[0].toLowerCase()); if(on.length) out.push(`${t}: ${on.join(', ')}`); });
+  return out.join(' · ') || 'Nenhuma permissão';
+}
+VIEWS.p_usuarios = () => {
+  if(!ehDono()){ $('#view').innerHTML='<div class="card empty">Somente o administrador acessa esta tela.</div>'; return; }
+  const url=location.origin+location.pathname;
+  $('#view').innerHTML = `<div class="card" style="margin-bottom:14px"><h3>Como incluir alguém</h3>
+    <p style="margin:0">1. Cadastre aqui o nome, o e-mail e as permissões da pessoa. 2. Ela acessa <b>${esc(url)}</b>, clica em "Criar conta" com esse mesmo e-mail e confirma pelo link recebido. 3. O acesso é liberado automaticamente, só com o que você marcou. Usuários nunca veem o Financeiro.</p></div>
+  <div class="card" style="padding:0"><table><thead><tr><th>Usuário</th><th>Situação</th><th>Permissões</th><th></th></tr></thead><tbody>
+  ${(S.membros||[]).map(m=>`<tr><td><b>${esc(m.nome)}</b><br><span class="muted">${esc(m.email)}</span></td>
+    <td>${!m.ativo?'<span class="pill neu">Bloqueado</span>':m.user_id?'<span class="pill ok">Ativo</span>':'<span class="pill wait">Aguardando criar a conta</span>'}</td>
+    <td class="muted" style="font-size:12.5px">${esc(resumoPerm(m.permissoes))}</td><td class="num"><button class="btn sm" onclick="formMembro('${m.id}')">Editar</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhum usuário além de você.</td></tr>'}
+  </tbody></table></div>`;
+};
+window.formMembro = id => {
+  const m = id ? S.membros.find(x=>x.id===id) : {nome:'',email:'',ativo:true,permissoes:JSON.parse(JSON.stringify(PRESETS.operador))};
+  abrirModal(`<h3>${id?'Editar':'Novo'} usuário</h3>
+  <div class="fgrid"><label class="f"><span>Nome</span><input id="uNome" value="${esc(m.nome)}"></label>
+  <label class="f"><span>E-mail</span><input id="uEmail" type="email" value="${esc(m.email)}" ${m.user_id?'disabled':''}></label></div>
+  <div class="row" style="margin-bottom:10px"><span class="muted">Modelos prontos:</span>${Object.entries({leitura:'Só consulta',operador:'Operador',completo:'Completo'}).map(([k,t])=>`<button class="btn sm" type="button" data-preset="${k}">${t}</button>`).join('')}</div>
+  <table><tbody>${AREAS_PERM.map(([k,t,acs])=>`<tr><td><b>${t}</b></td><td>${acs.map(([a,r])=>`<label class="chk" style="margin:2px 0"><input type="checkbox" data-k="${k}" data-a="${a}" ${m.permissoes?.[k]?.[a]?'checked':''}> ${r}</label>`).join('')}</td></tr>`).join('')}</tbody></table>
+  <p class="muted" style="font-size:12.5px">Para editar ou excluir, a pessoa também precisa poder ver. O Financeiro e os valores de honorários ficam sempre fora do alcance dos usuários.</p>
+  <label class="chk"><input type="checkbox" id="uAtivo" ${m.ativo?'checked':''}> Acesso liberado</label>
+  <div class="err" id="uErr"></div>
+  <div class="modal-actions">${id?'<button class="btn danger" id="uDel" style="margin-right:auto">Remover</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="uOk">Salvar</button></div>`);
+  document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{ const p=PRESETS[b.dataset.preset]; document.querySelectorAll('input[data-k]').forEach(i=>{ i.checked=!!p[i.dataset.k]?.[i.dataset.a]; }); });
+  document.querySelectorAll('input[data-k]').forEach(i=>i.onchange=()=>{ const k=i.dataset.k;
+    if(i.checked && i.dataset.a!=='ver'){ const v=document.querySelector(`input[data-k="${k}"][data-a="ver"]`); if(v) v.checked=true; }
+    if(!i.checked && i.dataset.a==='ver') document.querySelectorAll(`input[data-k="${k}"]`).forEach(x=>x.checked=false); });
+  $('#uOk').onclick = async () => {
+    const perm={}; document.querySelectorAll('input[data-k]').forEach(i=>{ if(i.checked){ (perm[i.dataset.k]=perm[i.dataset.k]||{})[i.dataset.a]=true; } });
+    const row={nome:$('#uNome').value.trim(), ativo:$('#uAtivo').checked, permissoes:perm};
+    if(!m.user_id) row.email=$('#uEmail').value.trim().toLowerCase();
+    if(!row.nome || (!m.user_id && !/^\S+@\S+\.\S+$/.test(row.email))){ $('#uErr').textContent='Informe nome e e-mail válidos.'; return; }
+    if(row.email && row.email===S.user.email.toLowerCase()){ $('#uErr').textContent='Este é o seu e-mail de administrador.'; return; }
+    if(id){ await q(sb.from('membros').update(row).eq('id',id)); Object.assign(m,row); }
+    else { const d=await q(sb.from('membros').insert(row).select()); S.membros.push(d[0]); }
+    fecharModal(); toast('Usuário salvo.'); render();
+  };
+  if(id) $('#uDel').onclick=()=>confirmar('Remover este usuário? Ele perde o acesso imediatamente. O que ele cadastrou continua no sistema.', async()=>{ await q(sb.from('membros').delete().eq('id',id)); S.membros=S.membros.filter(x=>x.id!==id); render(); });
+};
