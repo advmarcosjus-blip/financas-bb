@@ -319,9 +319,17 @@ function qualificacaoPF(c){
   if(c.endereco) partes.push(`${flex(c,'residente e domiciliado','residente e domiciliada','residente e domiciliado(a)')} na ${c.endereco}`);
   return partes.join(', ');
 }
+const FEM_REP = /^(m[ãa]e|genitora|tutora|curadora|guardi[ãa]|av[óo]\b|av[óo]$|tia|irm[ãa]|madrasta|s[óo]cia|administradora|diretora|presidente|procuradora|representante legal|respons[áa]vel)/i;
+function qualidadeComArtigo(q){
+  q=(q||'').trim(); if(!q) return 'seu representante legal';
+  if(/^(seu|sua|o|a)\s/i.test(q)) return q.replace(/^o\s/i,'seu ').replace(/^a\s/i,'sua ');
+  const fem = /^(m[ãa]e|genitora|tutora|curadora|guardi[ãa]|av[óo]|tia|irm[ãa]|madrasta|s[óo]cia|administradora|diretora|procuradora)/i.test(q);
+  return (fem?'sua ':'seu ')+q;
+}
+const MARCA='\u0001';
 function qualificacao(c){
-  const rep=byId(S.clientes,c.representante_id), q=c.representante_qualidade||'seu representante legal';
-  const repTxt = rep ? `${q}, ${rep.nome}, ${qualificacaoPF(rep)}` : '';
+  const rep=byId(S.clientes,c.representante_id), q=qualidadeComArtigo(c.representante_qualidade);
+  const repTxt = rep ? `${q}, ${MARCA}${rep.nome}${MARCA}, ${qualificacaoPF(rep)}` : '';
   if((c.tipo||'PF')==='PJ') return [`pessoa jurídica de direito privado`, c.documento?`inscrita no CNPJ sob o n.º ${c.documento}`:'', c.endereco?`com sede na ${c.endereco}`:'', rep?`neste ato representada por ${repTxt}`:''].filter(Boolean).join(', ');
   if(ehMenor(c) || c.incapaz){
     const id=idadeDe(c.nascimento), relativo = c.incapaz ? false : id>=16;
@@ -333,9 +341,11 @@ function qualificacao(c){
   }
   return qualificacaoPF(c);
 }
+// divide a qualificação em três partes para o nome do representante sair em negrito no Word
+function qualPartes(c){ const t=qualificacao(c).split(MARCA); return {qual_a:t[0]||'', rep_nome:t[1]||'', qual_b:t[2]||''}; }
 function assinatura(c){
   const rep=byId(S.clientes,c.representante_id); if(!rep || !precisaRep(c)) return c.nome;
-  if((c.tipo||'PF')==='PJ') return `${c.nome}\n${rep.nome} (${(c.representante_qualidade||'representante legal').replace(/^(seu|sua) /,'')})`;
+  if((c.tipo||'PF')==='PJ') return `${c.nome}\n${rep.nome} (${qualidadeComArtigo(c.representante_qualidade).replace(/^(seu|sua) /,'')})`;
   const relativo = !c.incapaz && (idadeDe(c.nascimento)??0)>=16;
   return `${c.nome}\n${relativo?flex(c,'assistido','assistida','assistido(a)'):flex(c,'representado','representada','representado(a)')} por ${rep.nome}`;
 }
@@ -811,7 +821,7 @@ VIEWS.p_documentos = () => {
     const repC=byId(S.clientes,c.representante_id);
     const falt=campos.filter(([k])=>!c[k]).map(x=>x[1]).concat(repC&&precisaRep(c)?[['documento','CPF'],['rg','RG'],['endereco','endereço'],['estado_civil','estado civil'],['profissao','profissão']].filter(([k])=>!repC[k]).map(x=>x[1]+' do representante'):[]);
     const rep=byId(S.clientes,c.representante_id);
-    const repInfo = precisaRep(c) ? (rep ? `<div style="margin-top:4px;color:#8a6500"><b>${(c.tipo||'PF')==='PJ'?'Pessoa jurídica':'Cliente '+(c.incapaz?'incapaz':'menor ('+idadeDe(c.nascimento)+' anos)')}</b>: os documentos sairão em nome de ${esc(c.nome)}, ${(c.tipo||'PF')==='PJ'?'representada':'representado(a)'} por ${esc(rep.nome)} (${esc(c.representante_qualidade||'representante legal')}), que assina.</div>` : `<div class="neg" style="margin-top:4px"><b>${(c.tipo||'PF')==='PJ'?'Pessoa jurídica sem sócio/representante':'Cliente menor ou incapaz sem representante'}.</b> Informe no cadastro antes de gerar.</div>`) : '';
+    const repInfo = precisaRep(c) ? (rep ? `<div style="margin-top:4px;color:#8a6500"><b>${(c.tipo||'PF')==='PJ'?'Pessoa jurídica':'Cliente '+(c.incapaz?'incapaz':'menor ('+idadeDe(c.nascimento)+' anos)')}</b>: os documentos sairão em nome de ${esc(c.nome)}, ${(c.tipo||'PF')==='PJ'?'representada':'representado(a)'} por ${esc(qualidadeComArtigo(c.representante_qualidade))}, ${esc(rep.nome)}, que assina.</div>` : `<div class="neg" style="margin-top:4px"><b>${(c.tipo||'PF')==='PJ'?'Pessoa jurídica sem sócio/representante':'Cliente menor ou incapaz sem representante'}.</b> Informe no cadastro antes de gerar.</div>`) : '';
     info.innerHTML = (falt.length?`<span class="neg">Faltam no cadastro: ${falt.join(', ')}.</span> <a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}',()=>{S.docPre={cliente_id:'${c.id}',processo_id:$('#dProc').value};render()})">Completar</a>`:'Cadastro completo.') + repInfo;
     const P=procsDoCli(c.id); $('#dProc').innerHTML='<option value="">—</option>'+P.map(p=>`<option value="${p.id}">${esc(p.acao||'')} ${esc(p.numero||'')}</option>`).join('');
     if(P.length===1) $('#dProc').value=P[0].id; montaCtr(); };
@@ -865,7 +875,7 @@ VIEWS.p_documentos = () => {
     if(!cli) throw new Error('Escolha o cliente.');
     if(precisaRep(cli) && !byId(S.clientes,cli.representante_id)) throw new Error((cli.tipo==='PJ'?'Informe o sócio/representante da empresa':'Informe o representante legal do cliente menor ou incapaz')+' no cadastro do cliente antes de gerar.');
     const p=byId(S.processos,$('#dProc').value), dt=$('#dData').value;
-    const d={nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli), assinatura:assinatura(cli),
+    const d={nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli).split(MARCA).join(''), ...qualPartes(cli), assinatura:assinatura(cli),
       cidade:$('#dCid').value.trim(),data_extenso:dataExtenso(dt),numero_processo:p?.numero||'',vara:p?.vara||'',parte_contraria:p?.parte_contraria||''};
     ctrTags.forEach(t=>{ const el=$('#c_'+t); if(el && el.type!=='date' && el.type!=='number') d[t]=el.value.trim(); });
     if(ctrTags.has('itens')){
