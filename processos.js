@@ -749,7 +749,8 @@ async function tokenMicrosoft(){
 async function converterPdf(token, blob){
   const nome = 'conv_'+uuid()+'.docx';
   const H = {Authorization:'Bearer '+token};
-  const up = await fetch(`https://graph.microsoft.com/v1.0/me/drive/special/approot:/${nome}:/content`, {method:'PUT', headers:{...H,'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}, body:blob});
+  if(!window.__approot){ const ar=await fetch('https://graph.microsoft.com/v1.0/me/drive/special/approot',{headers:H}); if(!ar.ok) throw new Error('pasta '+ar.status+' '+(await ar.text()).slice(0,160)); window.__approot=(await ar.json()).id; }
+  const up = await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${window.__approot}:/${nome}:/content`, {method:'PUT', headers:{...H,'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}, body:blob});
   if(!up.ok) throw new Error('envio '+up.status+' '+(await up.text()).slice(0,160));
   const item = await up.json();
   try{
