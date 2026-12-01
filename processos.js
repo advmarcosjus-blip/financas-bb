@@ -422,7 +422,7 @@ VIEWS.p_processos = () => {
     if(PF.semAnd) P=P.filter(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return diasEntre(ref,h)>=Number(PF.semAnd); });
     if(PF.prazo){ const ev=pid=>S.eventos.filter(e=>!e.concluido&&e.processo_id===pid);
       P=P.filter(p=> PF.prazo==='pend'?ev(p.id).length : PF.prazo==='atras'?ev(p.id).some(e=>e.data<h) : !ev(p.id).length); }
-    if(b) P=P.filter(p=>((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||'')).toLowerCase().includes(b) || (bd.length>=4 && (p.numero||'').replace(/\D/g,'').includes(bd)));
+    if(b) P=P.filter(p=>((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||'')).toLowerCase().includes(b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
     const dt=p=>p.distribuicao||p.created_at.slice(0,10), ua=p=>ultimoAnd(p.id)?.data||'';
     P.sort(PF.ordem==='dist'?(a,b)=>dt(a).localeCompare(dt(b)):PF.ordem==='and'?(a,b)=>ua(b).localeCompare(ua(a)):PF.ordem==='cliente'?(a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)):PF.ordem==='numero'?(a,b)=>(a.numero||'~').localeCompare(b.numero||'~'):(a,b)=>dt(b).localeCompare(dt(a)));
     $('#pfN').textContent=P.length+' processo(s)';
@@ -459,7 +459,7 @@ VIEWS.p_processo = () => {
       ${campo('Ação / classe', esc(p.acao||''))}${campo('Sistema', esc(p.sistema||'') + (LINK_SISTEMA[p.sistema]?` <a class="btn sm" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir no ${esc(p.sistema)}${p.numero?' (copia o número)':''}</a>`:''))}
       ${campo('Tribunal', esc(p.tribunal||''))}${campo('Comarca', esc(p.comarca||''))}${campo('Juízo / vara', esc(p.vara||''))}
       ${campo('Distribuição', fdata(p.distribuicao))}${campo('Valor da causa', p.valor_causa?brl(p.valor_causa):'')}
-      ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Etiquetas', (p.etiquetas||[]).map(pillEtq).join(' '))}
+      ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Etiquetas', (p.etiquetas||[]).map(pillEtq).join(' '))}${campo('Números vinculados', (p.numeros_vinculados||[]).map(v=>{ const [n,t]=v.split('|').map(s=>s.trim()); return `<b class="num-copiar" onclick="copiar('${esc(n)}')">${esc(n)} <span class="muted" style="font-size:11px">⧉</span></b>${t?' <span class="muted">'+esc(t)+'</span>':''}`; }).join('<br>'))}
       ${campo('Observações', esc(p.obs||p.descricao||'').replace(/\n/g,'<br>'))}</div>`;
   if(S.procAba==='andamentos') corpo = `<div class="card">
       <div class="row" style="margin-bottom:8px"><span class="grow muted">Linha do tempo do processo. Registre aqui decisões, intimações, petições e anotações.</span>${pode('processos','editar')?`<button class="btn sm pri" onclick="formAndamento('${p.id}')">+ Andamento</button>`:''}</div>
@@ -502,6 +502,7 @@ window.formProcesso = (id, pre={}) => {
     <div class="s2" style="margin-bottom:10px"><span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:6px">Etiquetas <span class="muted">(clique para marcar)</span></span>
       <div id="xEtqBox" style="display:flex;flex-wrap:wrap;gap:6px"></div>
       <div class="row" style="margin-top:8px"><input id="xEtqNova" placeholder="Nova etiqueta" style="padding:6px 9px;border:1px solid var(--line);border-radius:6px;width:200px"><button class="btn sm" type="button" id="xEtqAdd">+ Criar</button></div></div>
+    <label class="f s2"><span>Números vinculados <span class="muted">(recursos, agravos, HC, incidentes: um por linha, ex.: 5540369-46.2026.8.13.0000 | Habeas Corpus)</span></span><textarea id="xVinc" rows="2" placeholder="nº do recurso | tipo">${esc((p.numeros_vinculados||[]).join('\n'))}</textarea></label>
     <label class="chk s2"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
     <label class="f s2"><span>Observações</span><textarea id="xObs" rows="3">${esc(p.obs||'')}</textarea></label>
   </div><div class="err" id="xErr"></div>
@@ -516,12 +517,12 @@ window.formProcesso = (id, pre={}) => {
     if(!ex){ const d=await q(sb.from('etiquetas').insert({nome:n,cor:CORES_ETQ[(S.etiquetas||[]).length%CORES_ETQ.length]}).select()); S.etiquetas.push(d[0]); ex=d[0]; }
     etqSel.add(ex.nome); $('#xEtqNova').value=''; pintaEtq(); };
   $('#xEtqNova').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#xEtqAdd').click(); } };
-  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,obs:$('#xObs').value,status:$('#xSt').value});
+  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,obs:$('#xObs').value,status:$('#xSt').value,numeros_vinculados:$('#xVinc').value});
   if($('#xNovoCli')) $('#xNovoCli').onclick=()=>{ const st=estado(); formCliente(null, novo=>formProcesso(id, Object.assign(st,{cliente_id:novo.id}))); };
   $('#xNum').onblur=()=>{ const v=mascaraCNJ($('#xNum').value.trim()); $('#xNum').value=v; $('#xErr').textContent = v && !validarCNJ(v) ? 'Atenção: o dígito verificador deste número não confere. Confira antes de salvar.' : ''; };
   $('#xOk').onclick = async () => {
     const st=estado();
-    const row={numero:mascaraCNJ(st.numero.trim())||null,cliente_id:st.cliente_id||null,acao:st.acao.trim()||null,descricao:st.acao.trim()||null,polo:st.polo.trim()||null,parte_contraria:st.parte_contraria.trim()||null,sistema:st.sistema,tribunal:st.tribunal.trim()||null,comarca:st.comarca.trim()||null,vara:st.vara.trim()||null,distribuicao:st.distribuicao||null,valor_causa:st.valor_causa===''?null:Number(st.valor_causa),etiquetas:st.etiquetas,segredo:st.segredo,obs:st.obs.trim()||null,status:st.status,updated_at:new Date().toISOString()};
+    const row={numero:mascaraCNJ(st.numero.trim())||null,cliente_id:st.cliente_id||null,acao:st.acao.trim()||null,descricao:st.acao.trim()||null,polo:st.polo.trim()||null,parte_contraria:st.parte_contraria.trim()||null,sistema:st.sistema,tribunal:st.tribunal.trim()||null,comarca:st.comarca.trim()||null,vara:st.vara.trim()||null,distribuicao:st.distribuicao||null,valor_causa:st.valor_causa===''?null:Number(st.valor_causa),etiquetas:st.etiquetas,segredo:st.segredo,obs:st.obs.trim()||null,status:st.status,numeros_vinculados:(st.numeros_vinculados||'').split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>{ const [n,...t]=s.split('|'); return mascaraCNJ(n.trim())+(t.length?' | '+t.join('|').trim():''); }),updated_at:new Date().toISOString()};
     if(!row.cliente_id){ $('#xErr').textContent='Escolha o cliente.'; return; }
     if(!row.acao){ $('#xErr').textContent='Informe a ação / classe.'; return; }
     if(row.numero){ const dup=S.processos.find(x=>x.id!==id && (x.numero||'').replace(/\D/g,'')===row.numero.replace(/\D/g,'')); if(dup){ $('#xErr').textContent='Este número já está cadastrado ('+nomeCli(dup.cliente_id)+').'; return; } }
@@ -1091,7 +1092,8 @@ function extrairPrazo(texto){
   let m=t.match(/prazo (?:comum |legal |sucessivo )?de (\d{1,3}|[a-zêç]+)\s*(?:\([^)]*\))?\s*dias/); if(!m) m=t.match(/(?:no|em) (?:o )?prazo de (\d{1,3}|[a-zêç]+)/); if(!m) m=t.match(/(\d{1,3})\s*\([a-zêç ]+\)\s*dias/);
   if(!m) return null; const v=/^\d+$/.test(m[1])?+m[1]:NUM_EXT[m[1]]; return v&&v<=120?v:null;
 }
-const procPorNumero = num => { const d=(num||'').replace(/\D/g,''); return d ? S.processos.find(p=>(p.numero||'').replace(/\D/g,'')===d) : null; };
+const digNum = v => (v||'').split('|')[0].replace(/\D/g,'');
+const procPorNumero = num => { const d=(num||'').replace(/\D/g,''); return d ? (S.processos.find(p=>digNum(p.numero)===d) || S.processos.find(p=>(p.numeros_vinculados||[]).some(v=>digNum(v)===d))) : null; };
 const isoBr = iso => iso ? iso.split('-').reverse().join('/') : '';
 async function criarEventoPub(pub){
   const p=byId(S.processos,pub.processo_id), cli=p?nomeCli(p.cliente_id):'';
@@ -1166,7 +1168,7 @@ function cardPub(x){
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
     ${ed?`<span class="muted" style="font-size:12.5px">Prazo:</span><input type="number" min="1" max="120" value="${x.prazo_dias}" id="pz-${x.id}" style="width:64px;padding:4px 6px;border:1px solid var(--line);border-radius:6px"><button class="btn sm" onclick="ajustarPrazoPub('${x.id}')">Recalcular e atualizar agenda</button>`:''}
     ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}
-    ${!p&&pode('processos','editar')?`<button class="btn sm" onclick="cadastrarDaPub('${x.id}')">Cadastrar processo</button>`:''}
+    ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="vincularPub('${x.id}')">Vincular a processo existente</button><button class="btn sm" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo novo</button>`:''}
     ${p&&pode('processos','editar')?`<button class="btn sm" onclick="andamentoDaPub('${x.id}')">Registrar como andamento</button>`:''}
     <span class="grow"></span>
     ${ed&&x.status!=='tratada'?`<button class="btn sm pri" onclick="statusPub('${x.id}','tratada')">Marcar tratada</button>`:''}
@@ -1199,3 +1201,25 @@ window.formOabs = () => { const L=oabsMonitoradas();
 };
 WIDGETS.proc.pub_novas = {t:'Publicações novas', tam:'kpi', ok:()=>pode('agenda','ver'), f:()=>{ const n=S.publicacoes.filter(x=>x.status==='nova').length; return kpiHtml('Publicações novas', n, 'Última busca: '+(isoBr(lerPref('djen_ultima_busca'))||'nunca'), n?'neg':''); }, ir:()=>{ PUBF.status='nova'; S.view='p_publicacoes'; render(); }};
 PAINEL_PADRAO.proc.splice(2,0,{id:'pub_novas'});
+
+/* vincular nº de recurso/HC/incidente ao processo de origem */
+window.vincularPub = id => {
+  const x=byId(S.publicacoes,id); const txt=((x.texto||'')+' '+(x.destinatarios||[]).map(d=>d.nome).join(' ')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const sugest=S.processos.filter(p=>{ const n=nomeCli(p.cliente_id).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); return n && txt.includes(n); });
+  const outros=S.processos.filter(p=>!sugest.includes(p)).sort((a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)));
+  const opt=p=>`<option value="${p.id}">${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||'sem número')} · ${esc((p.acao||'').slice(0,40))}</option>`;
+  const tipoSug = /habeas/i.test(x.classe||'')?'Habeas Corpus':/agravo/i.test(x.classe||'')?'Agravo de Instrumento':/apela/i.test(x.classe||'')?'Apelação':/embargos/i.test(x.classe||'')?'Embargos':/recurso/i.test(x.classe||'')?'Recurso':(x.classe||'');
+  abrirModal(`<h3>Vincular ${esc(x.numero)}</h3>
+  <p class="muted" style="margin-top:-6px">O número fica guardado no processo de origem. Daqui em diante, toda publicação com esse número cai direto nele.</p>
+  <label class="f"><span>Processo de origem</span><select id="vpP"><option value="">Escolha...</option>${sugest.length?`<optgroup label="Sugeridos (cliente citado na publicação)">${sugest.map(opt).join('')}</optgroup>`:''}<optgroup label="Todos">${outros.map(opt).join('')}</optgroup></select></label>
+  <label class="f"><span>O que é este número</span><input id="vpT" value="${esc(tipoSug)}" placeholder="Ex.: Habeas Corpus, Agravo de Instrumento, Apelação"></label>
+  <div class="err" id="vpErr"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="vpOk">Vincular</button></div>`);
+  if(sugest.length===1) $('#vpP').value=sugest[0].id;
+  $('#vpOk').onclick=async()=>{ const pid=$('#vpP').value; if(!pid){ $('#vpErr').textContent='Escolha o processo.'; return; }
+    const p=byId(S.processos,pid), t=$('#vpT').value.trim(), v=mascaraCNJ(x.numero)+(t?' | '+t:'');
+    const lista=(p.numeros_vinculados||[]).filter(n=>digNum(n)!==digNum(x.numero)).concat([v]);
+    await q(sb.from('processos').update({numeros_vinculados:lista}).eq('id',pid)); p.numeros_vinculados=lista;
+    for(const y of S.publicacoes.filter(y=>!y.processo_id && digNum(y.numero)===digNum(x.numero))){ y.processo_id=pid; await q(sb.from('publicacoes').update({processo_id:pid}).eq('id',y.id)); if(y.evento_id) await criarEventoPub(y); }
+    fecharModal(); toast('Vinculado ao processo de '+nomeCli(p.cliente_id)+'.'); render(); };
+};
