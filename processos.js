@@ -887,7 +887,8 @@ VIEWS.p_documentos = () => {
       <label class="f"><span>Entrada (R$)</span><input id="c_entrada" type="number" step="0.01" value="0"></label><label class="f"><span>Vencimento da entrada</span><input id="c_venc_entrada" type="date" value="${hoje()}"></label>
       <label class="f"><span>Nº de parcelas</span><input id="c_n_parcelas" type="number" min="0" value="0"></label><label class="f"><span>Valor de cada parcela</span><input id="c_valor_parcela" type="number" step="0.01" readonly style="background:#f4f5f7"></label>
       <label class="f"><span>Vencimento da 1ª parcela</span><input id="c_venc_parcela1" type="date" value="${addMeses(hoje(),1)}"></label>
-      <label class="f"><span>Forma de pagamento</span><input id="c_forma_pagamento" list="dlForma" value="Pix"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label></div>`;
+      <label class="f"><span>Forma de pagamento</span><input id="c_forma_pagamento" list="dlForma" value="Pix"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label>
+      <label class="chk s2 hidden" id="dAntecW"><input type="checkbox" id="dAntec" checked> Cartão com antecipação programada (no financeiro, a baixa quita todas as parcelas pelo valor líquido)</label></div>`;
     }
     const outras=[...ctrTags].filter(t=>!TAGS_CLIENTE.includes(t) && !['qual_a','rep_nome','qual_b','qualificacao','assinatura','objeto_proc','data_extenso','cidade','itens','n','descricao','fundamentacao','valor','subtotal','total','numero_contrato','comarca','objeto','instancias','percentual_exito','desconto','entrada','venc_entrada','n_parcelas','valor_parcela','venc_parcela1','forma_pagamento','numero_processo','vara','parte_contraria'].includes(t));
     if(outras.length) h+='<div class="fgrid">'+outras.map(t=>`<label class="f"><span>${esc(TAG_ROTULO[t]||t)}</span><input id="c_${t}"></label>`).join('')+'</div>';
@@ -957,7 +958,7 @@ VIEWS.p_documentos = () => {
     const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
-      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,obs:'Contrato nº '+(d.numero_contrato||'')};
+      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,antecipacao:/cart/i.test(d.forma_pagamento||'')&&$('#dAntec')?.checked!==false,obs:'Contrato nº '+(d.numero_contrato||'')};
       const rows=[];
       if(_ent>0) rows.push({...base,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:_ent,data:_ve,vencimento:_ve});
       const g=_n>1?uuid():null;
@@ -965,6 +966,7 @@ VIEWS.p_documentos = () => {
       if(rows.length){ const r=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=r.concat(S.lanc); toast(`${rows.length} lançamento(s) de honorários criados no financeiro.`); }
     }
   }
+  document.addEventListener('input',e=>{ if(e.target.id==='c_forma_pagamento') $('#dAntecW')?.classList.toggle('hidden',!/cart/i.test(e.target.value)); });
   $('#dWord').onclick=()=>gerar(false);
   $('#dPdf').onclick=()=>gerar(true);
 };
