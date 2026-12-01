@@ -426,6 +426,11 @@ function itemPend(l){
   const st=statusL(l);
   return `<div class="list-item"><span class="pill ${st.cls}">${st.t}</span><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}<br><span class="muted">${fdata(l.vencimento||l.data)}${l.favorecido_id?' · '+esc(nomeFav(l.favorecido_id)):''}${l.cliente_id?' · '+esc(nomeCli(l.cliente_id)):''}</span></span><b>${brl(l.valor)}</b><button class="btn sm" onclick="baixar('${l.id}')">Baixar</button><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></div>`;
 }
+function difTxt(l){
+  if(l.valor_original==null) return '';
+  const d=Math.round((Number(l.valor)-Number(l.valor_original))*100)/100; if(Math.abs(d)<0.005) return '';
+  return `<br><span style="font-size:11.5px" class="${d>0?'neg':'pos'}">previsto ${brl(l.valor_original)} · ${d>0?'+':'−'}${brl(Math.abs(d))}</span>`;
+}
 const tipoContaNome = t => ({corrente:'Conta corrente',poupanca:'Poupança',carteira:'Dinheiro',investimento:'Investimento',cartao:'Cartão de crédito'}[t]||t);
 
 /* ---------- LANÇAMENTOS ---------- */
@@ -442,6 +447,7 @@ VIEWS.lancamentos = () => {
   L.sort((a,b)=>refD(b).localeCompare(refD(a)));
   const forasMes = lancE().filter(l=>!dataValida(l.data)||(l.vencimento&&!dataValida(l.vencimento)));
   const tot = t=>L.filter(l=>l.tipo===t).reduce((s,l)=>s+Number(l.valor),0);
+  const acr = L.filter(l=>l.tipo==='despesa'&&l.valor_original!=null&&Number(l.valor)>Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor)-Number(l.valor_original),0);
   $('#view').innerHTML = `
   <div class="filters">
     <input id="fBusca" placeholder="Buscar..." value="${esc(f.busca)}" style="min-width:200px">
@@ -459,7 +465,7 @@ VIEWS.lancamentos = () => {
   <div class="grid g3" style="margin-bottom:14px">
     <div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(tot('receita'))}</div></div>
     <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(tot('despesa'))}</div></div>
-    <div class="card kpi"><div class="lbl">Saldo</div><div class="val ${tot('receita')-tot('despesa')<0?'neg':'pos'}">${brl(tot('receita')-tot('despesa'))}</div></div>
+    <div class="card kpi"><div class="lbl">Saldo</div><div class="val ${tot('receita')-tot('despesa')<0?'neg':'pos'}">${brl(tot('receita')-tot('despesa'))}</div>${acr>0.004?`<div class="sub neg">${brl(acr)} pagos em acréscimos (juros/multas)</div>`:''}</div>
   </div>
   <div class="card" style="padding:0"><div class="tbl-wrap">${tabelaLanc(L)}</div></div>`;
   ['Tipo','Cat','Conta','Status','Fav','Ref'].forEach(k=>{ const key=k.toLowerCase(); const el=$('#f'+k); el.value=f[key]||(key==='ref'?'data':''); el.onchange=()=>{ f[key]=el.value; VIEWS.lancamentos(); }; });
@@ -473,7 +479,7 @@ function tabelaLanc(L){
     <td>${l.tipo==='transferencia'?'<span class="muted">Transferência</span>':esc(nomeCat(l.categoria_id))}</td>
     <td>${esc(nomeConta(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeConta(l.conta_destino_id)):''}</td>
     <td>${fdata(l.vencimento)}</td><td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transferência':st.t}</span></td>
-    <td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}</td>
+    <td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td>
     <td class="num no-print">${!l.pago?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}
   </tbody></table>`;
 }
@@ -768,7 +774,7 @@ VIEWS.relatorios = () => {
 window.exportarDRE = () => { const wb=XLSX.utils.table_to_book($('#tblDRE'),{raw:false}); XLSX.writeFile(wb,`DRE_${S.escopo}_${relPer==='mes'?S.mes:S.mes.slice(0,4)}.xlsx`); };
 window.exportarExcel = () => {
   const L = lancE().filter(l=>ym(l.data)===S.mes).sort((a,b)=>a.data.localeCompare(b.data));
-  const rows = L.map(l=>({Data:fdata(l.data),Tipo:l.tipo,Descrição:l.descricao,Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Favorecido:nomeFav(l.favorecido_id),Cliente:nomeCli(l.cliente_id),Vencimento:fdata(l.vencimento),Situação:l.pago?'Pago':'Em aberto','Data pagamento':fdata(l.data_pagamento),Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),Observações:l.obs||''}));
+  const rows = L.map(l=>({Data:fdata(l.data),Tipo:l.tipo,Descrição:l.descricao,Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Favorecido:nomeFav(l.favorecido_id),Cliente:nomeCli(l.cliente_id),Vencimento:fdata(l.vencimento),Situação:l.pago?'Pago':'Em aberto','Data pagamento':fdata(l.data_pagamento),'Valor previsto':l.valor_original!=null?Number(l.valor_original):'',Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),Observações:l.obs||''}));
   const ws=XLSX.utils.json_to_sheet(rows); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Lançamentos'); XLSX.writeFile(wb,`lancamentos_${S.escopo}_${S.mes}.xlsx`);
 };
 
@@ -933,19 +939,31 @@ async function excluir(ids){ await q(sb.from('lancamentos').delete().in('id',ids
 window.baixar = id => {
   const l=byId(S.lanc,id);
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
-  abrirModal(`<h3>${l.tipo==='receita'?'Registrar recebimento':'Registrar pagamento'}</h3><p><b>${esc(l.descricao)}</b> · vencimento ${fdata(l.vencimento||l.data)}</p>
-  <div class="fgrid"><label class="f"><span>Valor ${l.tipo==='receita'?'recebido':'pago'}</span><input id="bxV" type="number" step="0.01" value="${l.valor}"></label>
+  const prev=Number(l.valor), rec=l.tipo==='receita';
+  abrirModal(`<h3>${rec?'Registrar recebimento':'Registrar pagamento'}</h3><p><b>${esc(l.descricao)}</b>${l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:''} · vencimento ${fdata(l.vencimento||l.data)}</p>
+  <div class="fgrid"><label class="f"><span>Valor previsto</span><input value="${brl(prev)}" disabled style="background:#f4f5f7"></label>
+  <label class="f"><span>Valor ${rec?'recebido':'pago'}</span><input id="bxV" type="number" step="0.01" value="${prev.toFixed(2)}"></label>
+  <div class="s2" id="bxDif" style="margin:-4px 0 10px;font-size:13px"></div>
+  <div class="s2 hidden" id="bxParcialW" style="margin-bottom:10px"><label class="chk" style="margin-bottom:4px"><input type="radio" name="bxModo" value="desconto" checked> Quitado com desconto (nada fica em aberto)</label><label class="chk"><input type="radio" name="bxModo" value="parcial"> Pagamento parcial (o restante continua em aberto)</label></div>
   <label class="f"><span>Data</span><input id="bxD" type="date" value="${hoje()}"></label>
-  <label class="f s2"><span>Conta</span><select id="bxC">${contas.map(c=>`<option value="${c.id}" ${c.id===l.conta_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label></div>
-  <p class="muted" style="font-size:12.5px">Se o valor for menor que o previsto, o restante continua em aberto como novo lançamento.</p>
+  <label class="f"><span>Conta</span><select id="bxC">${contas.map(c=>`<option value="${c.id}" ${c.id===l.conta_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="bxOk">Confirmar</button></div>`);
+  const dif=()=>{ const v=Number($('#bxV').value)||0, d=Math.round((v-prev)*100)/100, el=$('#bxDif');
+    $('#bxParcialW').classList.toggle('hidden', !(d<0));
+    if(Math.abs(d)<0.005){ el.innerHTML='<span class="muted">Mesmo valor previsto.</span>'; return; }
+    el.innerHTML = d>0 ? `<span class="pill late">Acréscimo de ${brl(d)}</span> <span class="muted">(${(d/prev*100).toFixed(2).replace('.',',')}% sobre o previsto: juros, multa ou correção)</span>`
+                       : `<span class="pill ok">${brl(-d)} a menos</span> <span class="muted">(${(-d/prev*100).toFixed(2).replace('.',',')}% do previsto)</span>`; };
+  $('#bxV').addEventListener('input',dif); dif();
   $('#bxOk').onclick = async () => {
     const v=Number($('#bxV').value), d=$('#bxD').value, c=$('#bxC').value||l.conta_id;
     if(!(v>0)){ toast('Valor inválido.'); return; }
-    const resto=Math.round((Number(l.valor)-v)*100)/100;
-    const upd={pago:true,data_pagamento:d,conta_id:c,valor:v};
+    if(!dataValida(d)){ toast('Data inválida.'); return; }
+    const parcial = v<prev && document.querySelector('input[name=bxModo]:checked')?.value==='parcial';
+    const resto=Math.round((prev-v)*100)/100;
+    const upd={pago:true,data_pagamento:d,conta_id:c,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial) ? (l.valor_original??prev) : (l.valor_original??null)};
+    if(parcial) upd.valor_original=null;
     await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
-    if(resto>0.004){ const {id:_,created_at,user_id,...rest}=l; const novo={...rest,valor:resto,pago:false,data_pagamento:null,descricao:l.descricao+' (saldo)'}; const ins=await q(sb.from('lancamentos').insert(novo).select()); S.lanc=ins.concat(S.lanc); }
+    if(parcial && resto>0.004){ const {id:_,created_at,user_id,...rest}=l; const novo={...rest,valor:resto,valor_original:null,pago:false,data_pagamento:null,descricao:l.descricao.replace(/ \(saldo\)$/,'')+' (saldo)'}; const ins=await q(sb.from('lancamentos').insert(novo).select()); S.lanc=ins.concat(S.lanc); }
     fecharModal(); toast('Baixa registrada.'); render();
   };
 };

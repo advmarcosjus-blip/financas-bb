@@ -64,6 +64,7 @@ create table if not exists lancamentos (
   tipo text not null check (tipo in ('receita','despesa','transferencia')),
   descricao text not null,
   valor numeric(14,2) not null check (valor >= 0),
+  valor_original numeric(14,2),                     -- valor previsto, quando a baixa foi por valor diferente
   data date not null default current_date,          -- competência / data da compra
   vencimento date,                                  -- quando vence (a pagar / a receber)
   pago boolean not null default false,
