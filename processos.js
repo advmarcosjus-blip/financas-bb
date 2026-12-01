@@ -756,7 +756,7 @@ function somarDiasUteis(iso, n){
 window.formEvento = (id, pre={}) => {
   const e = id ? byId(S.eventos,id) : Object.assign({tipo:'prazo',titulo:'',data:hoje(),hora:'',local:'',descricao:'',processo_id:'',cliente_id:''}, pre);
   const procs = S.processos.filter(p=>!['arquivado','encerrado'].includes(p.status)||p.id===e.processo_id).sort((a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)));
-  abrirModal(`<h3>${id?'Editar':'Novo'} compromisso</h3>
+  abrirModal(`<h3>${id?'Editar':'Novo'} compromisso${e.concluido?' <span class="pill ok" style="font-size:12px;vertical-align:middle">Concluído</span>':''}</h3>
   <div class="fgrid">
     <label class="f"><span>Tipo</span><select id="eTipo">${Object.entries(TIPOS_EV).map(([k,v])=>`<option value="${k}" ${e.tipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label class="f"><span>Processo</span><select id="eProc"><option value="">— nenhum —</option>${procs.map(p=>`<option value="${p.id}" ${p.id===e.processo_id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||'sem nº')}${p.acao?' · '+esc(p.acao):''}</option>`).join('')}</select></label>
@@ -768,11 +768,12 @@ window.formEvento = (id, pre={}) => {
     <label class="f s2"><span>Local / link</span><input id="eLoc" value="${esc(e.local||'')}"></label>
     <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3">${esc(e.descricao||'')}</textarea></label>
   </div><div class="err" id="eErr"></div>
-  <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}${id?`<a class="btn" target="_blank" rel="noopener" href="${googleLink(e)}" ${id&&pode('agenda','excluir')?'':'style="margin-right:auto"'}>Adicionar ao Google Agenda</a>`:''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="eOk">Salvar</button></div>`);
+  <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}${id?`<a class="btn" target="_blank" rel="noopener" href="${googleLink(e)}" ${id&&pode('agenda','excluir')?'':'style="margin-right:auto"'}>Adicionar ao Google Agenda</a>`:''}<button class="btn" onclick="fecharModal()">Cancelar</button>${id&&pode('agenda','editar')?`<button class="btn ${e.concluido?'':'ok-btn'}" id="eConc" style="${e.concluido?'':'background:#1e7d4f;color:#fff;border-color:#1e7d4f'}">${e.concluido?'↺ Reabrir':'✓ Concluir'}</button>`:''}<button class="btn pri" id="eOk">Salvar</button></div>`);
   const numProc=()=>{ const p=byId(S.processos,$('#eProc').value); const n=p?.numero||''; $('#eNumW').classList.toggle('hidden',!n); $('#eNumT').textContent=n; $('#eNumC').textContent='📋 copiar'; };
   $('#eProc').addEventListener('change',numProc); numProc();
   $('#eNum').onclick=async()=>{ const n=$('#eNumT').textContent; try{ await navigator.clipboard.writeText(n); }catch(_){ const t=document.createElement('textarea'); t.value=n; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } $('#eNumC').textContent='✓ copiado'; toast('Número copiado: '+n); };
   if(!id) $('#eCalc').onclick=()=>{ const n=Number($('#eDU').value); if(!(n>0)) return; const r=somarDiasUteis($('#eBase').value,n); $('#eData').value=r; $('#eCalcR').textContent='→ '+fdata(r); };
+  if($('#eConc')) $('#eConc').onclick=async()=>{ modalSujo=false; fecharModal(); await concluirEvento(id,!e.concluido); };
   $('#eOk').onclick = async () => {
     const pid=$('#eProc').value||null, pr=byId(S.processos,pid);
     const row={tipo:$('#eTipo').value,titulo:$('#eTit').value.trim(),data:$('#eData').value,hora:$('#eHora').value||null,local:$('#eLoc').value.trim()||null,descricao:$('#eDesc').value.trim()||null,processo_id:pid,cliente_id:pr?.cliente_id||e.cliente_id||null};
