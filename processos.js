@@ -889,7 +889,7 @@ VIEWS.p_documentos = () => {
       <label class="f"><span>Vencimento da 1ª parcela</span><input id="c_venc_parcela1" type="date" value="${addMeses(hoje(),1)}"></label>
       <label class="f"><span>Forma de pagamento</span><input id="c_forma_pagamento" list="dlForma" value="Pix"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label></div>`;
     }
-    const outras=[...ctrTags].filter(t=>!TAGS_CLIENTE.includes(t) && !['data_extenso','cidade','itens','n','descricao','fundamentacao','valor','subtotal','total','numero_contrato','comarca','objeto','instancias','percentual_exito','desconto','entrada','venc_entrada','n_parcelas','valor_parcela','venc_parcela1','forma_pagamento','numero_processo','vara','parte_contraria'].includes(t));
+    const outras=[...ctrTags].filter(t=>!TAGS_CLIENTE.includes(t) && !['qual_a','rep_nome','qual_b','qualificacao','assinatura','objeto_proc','data_extenso','cidade','itens','n','descricao','fundamentacao','valor','subtotal','total','numero_contrato','comarca','objeto','instancias','percentual_exito','desconto','entrada','venc_entrada','n_parcelas','valor_parcela','venc_parcela1','forma_pagamento','numero_processo','vara','parte_contraria'].includes(t));
     if(outras.length) h+='<div class="fgrid">'+outras.map(t=>`<label class="f"><span>${esc(TAG_ROTULO[t]||t)}</span><input id="c_${t}"></label>`).join('')+'</div>';
     box.innerHTML=h;
     if(has('itens')){
