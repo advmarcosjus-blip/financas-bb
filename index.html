@@ -197,7 +197,7 @@ details.ms[open] summary{border-color:var(--accent)}
       <label class="f"><span>Senha</span><input type="password" id="lSenha" required minlength="6" autocomplete="current-password"></label>
       <button class="btn pri full" type="submit" id="lBtn">Entrar</button>
       <div class="err" id="lErr"></div>
-      <p style="margin:16px 0 0;font-size:13px;text-align:center"><a href="#" id="lToggle">Criar conta</a></p>
+      <p style="margin:16px 0 0;font-size:13px;text-align:center"><a href="#" id="lEsqueci">Esqueci minha senha</a> · <a href="#" id="lToggle">Criar conta</a></p>
     </form>
   </div></div>
 </div>
@@ -215,7 +215,7 @@ details.ms[open] summary{border-color:var(--accent)}
       <button data-esc="escritorio">Escritório</button>
     </div>
     <nav id="nav"></nav>
-    <div class="foot"><div id="userEmail"></div><a id="logout">Sair</a></div>
+    <div class="foot"><div id="userEmail"></div><a id="minhaSenha">Alterar senha</a> · <a id="logout">Sair</a></div>
   </aside>
   <main>
     <div class="topbar">
@@ -316,7 +316,40 @@ function traduzErro(m){
   return m;
 }
 $('#logout').onclick = async () => { await sb.auth.signOut(); };
+$('#lEsqueci').onclick = async e => {
+  e.preventDefault(); const email=$('#lEmail').value.trim(); const er=$('#lErr');
+  if(!/^\S+@\S+\.\S+$/.test(email)){ er.style.color=''; er.textContent='Digite seu e-mail no campo acima e clique de novo em "Esqueci minha senha".'; return; }
+  const r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+  if(r.error){ er.style.color=''; er.textContent=traduzErro(r.error.message); return; }
+  er.style.color='var(--ok)'; er.textContent='Enviamos um link para '+email+'. Abra o e-mail e siga o link para criar a nova senha.';
+};
+function formSenha(recuperacao){
+  abrirModal(`<h3>${recuperacao?'Criar nova senha':'Alterar minha senha'}</h3>
+  <p class="muted" style="font-size:13px">Mínimo de 8 caracteres. Use letras e números.</p>
+  <label class="f"><span>Nova senha</span><input type="password" id="sN1" autocomplete="new-password"></label>
+  <label class="f"><span>Repita a nova senha</span><input type="password" id="sN2" autocomplete="new-password"></label>
+  <label class="chk"><input type="checkbox" id="sVer"> Mostrar senha</label>
+  <div class="err" id="sErr"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="sOk">Salvar senha</button></div>`);
+  $('#sVer').onchange=()=>{ const t=$('#sVer').checked?'text':'password'; $('#sN1').type=t; $('#sN2').type=t; };
+  $('#sOk').onclick=async()=>{
+    const a=$('#sN1').value, b=$('#sN2').value;
+    if(a.length<8){ $('#sErr').textContent='A senha precisa ter ao menos 8 caracteres.'; return; }
+    if(a!==b){ $('#sErr').textContent='As duas senhas não conferem.'; return; }
+    $('#sOk').disabled=true;
+    const r=await sb.auth.updateUser({password:a});
+    $('#sOk').disabled=false;
+    if(r.error){ const m=r.error.message;
+      $('#sErr').textContent = /different from the old/i.test(m)?'A nova senha precisa ser diferente da atual.'
+        : /reauthenticat|recent/i.test(m)?'Por segurança, saia, entre de novo e repita a troca.'
+        : /weak|short|least/i.test(m)?'Senha fraca. Use ao menos 8 caracteres com letras e números.' : m; return; }
+    modalSujo=false; fecharModal(); toast('Senha alterada.');
+  };
+}
+$('#minhaSenha').onclick = () => formSenha(false);
+let recuperandoSenha=false;
 sb.auth.onAuthStateChange((_ev, session) => {
+  if(_ev==='PASSWORD_RECOVERY'){ recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
   if(session?.user){ if(!S.user || S.user.id!==session.user.id){ S.user=session.user; iniciar(); } }
   else { S.user=null; $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
 });
@@ -1433,6 +1466,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=23"></script>
+<script src="processos.js?v=24"></script>
 </body>
 </html>

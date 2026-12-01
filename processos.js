@@ -1073,6 +1073,12 @@ window.formMembro = id => {
   <table><tbody>${AREAS_PERM.map(([k,t,acs])=>`<tr><td><b>${t}</b></td><td>${acs.map(([a,r])=>`<label class="chk" style="margin:2px 0"><input type="checkbox" data-k="${k}" data-a="${a}" ${m.permissoes?.[k]?.[a]?'checked':''}> ${r}</label>`).join('')}</td></tr>`).join('')}</tbody></table>
   <p class="muted" style="font-size:12.5px">Para editar ou excluir, a pessoa também precisa poder ver. O Financeiro e os valores de honorários ficam sempre fora do alcance dos usuários.</p>
   <label class="chk"><input type="checkbox" id="uAtivo" ${m.ativo?'checked':''}> Acesso liberado</label>
+  ${id?`<div class="card" style="margin:12px 0 0;padding:12px 14px"><b>Senha</b>
+    <p class="muted" style="font-size:12.5px;margin:4px 0 8px">${m.user_id?'Envie um link para a pessoa criar a nova senha, ou defina uma senha provisória e passe a ela.':'Esta pessoa ainda não criou a conta. Ela deve abrir o sistema, clicar em "Criar conta" com este e-mail e confirmar.'}</p>
+    <div class="row"><button class="btn sm" type="button" id="uLink">Enviar link de redefinição</button>
+    <input type="password" id="uSenhaProv" placeholder="Senha provisória (mín. 8)" autocomplete="new-password" style="max-width:210px">
+    <button class="btn sm" type="button" id="uDefSenha">Definir senha</button></div>
+    <div class="err" id="uSErr"></div></div>`:''}
   <div class="err" id="uErr"></div>
   <div class="modal-actions">${id?'<button class="btn danger" id="uDel" style="margin-right:auto">Remover</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="uOk">Salvar</button></div>`);
   document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{ const p=PRESETS[b.dataset.preset]; document.querySelectorAll('input[data-k]').forEach(i=>{ i.checked=!!p[i.dataset.k]?.[i.dataset.a]; }); });
@@ -1089,6 +1095,19 @@ window.formMembro = id => {
     else { const d=await q(sb.from('membros').insert(row).select()); S.membros.push(d[0]); }
     fecharModal(); toast('Usuário salvo.'); render();
   };
+  if(id){
+    $('#uLink').onclick=async()=>{ const r=await sb.auth.resetPasswordForEmail(m.email,{redirectTo:location.origin+location.pathname});
+      if(r.error){ $('#uSErr').style.color=''; $('#uSErr').textContent=r.error.message; return; }
+      $('#uSErr').style.color='var(--ok)'; $('#uSErr').textContent='Link enviado para '+m.email+'.'; };
+    $('#uDefSenha').onclick=async()=>{ const senha=$('#uSenhaProv').value;
+      if(senha.length<8){ $('#uSErr').style.color=''; $('#uSErr').textContent='A senha precisa ter ao menos 8 caracteres.'; return; }
+      $('#uDefSenha').disabled=true;
+      const { data:{session} } = await sb.auth.getSession();
+      let d; try{ const r=await fetch(SUPABASE_URL+'/functions/v1/admin-usuarios',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SUPABASE_ANON_KEY},body:JSON.stringify({acao:'definir_senha',membro_id:id,senha})}); d=await r.json(); }catch(e){ d={erro:'Falha de conexão com o servidor.'}; }
+      $('#uDefSenha').disabled=false;
+      if(d.erro){ $('#uSErr').style.color=''; $('#uSErr').textContent=d.erro; return; }
+      $('#uSenhaProv').value=''; $('#uSErr').style.color='var(--ok)'; $('#uSErr').textContent='Senha definida. Passe a senha à pessoa e peça que ela troque em "Alterar senha".'; };
+  }
   if(id) $('#uDel').onclick=()=>confirmar('Remover este usuário? Ele perde o acesso imediatamente. O que ele cadastrou continua no sistema.', async()=>{ await q(sb.from('membros').delete().eq('id',id)); S.membros=S.membros.filter(x=>x.id!==id); render(); });
 };
 
