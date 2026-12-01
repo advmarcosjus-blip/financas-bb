@@ -759,7 +759,7 @@ window.formEvento = (id, pre={}) => {
   abrirModal(`<h3>${id?'Editar':'Novo'} compromisso</h3>
   <div class="fgrid">
     <label class="f"><span>Tipo</span><select id="eTipo">${Object.entries(TIPOS_EV).map(([k,v])=>`<option value="${k}" ${e.tipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
-    <label class="f"><span>Processo</span><select id="eProc"><option value="">— nenhum —</option>${procs.map(p=>`<option value="${p.id}" ${p.id===e.processo_id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.acao||p.numero||'')}</option>`).join('')}</select></label>
+    <label class="f"><span>Processo</span><select id="eProc"><option value="">— nenhum —</option>${procs.map(p=>`<option value="${p.id}" ${p.id===e.processo_id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||'sem nº')}${p.acao?' · '+esc(p.acao):''}</option>`).join('')}</select></label>
     <label class="f s2 ${e.processo_id?'':'hidden'}" id="eNumW"><span>Nº do processo</span><button type="button" id="eNum" class="btn" title="Clique para copiar" style="width:100%;justify-content:space-between;display:flex;font-family:ui-monospace,Consolas,monospace;font-size:14px;background:#f4f7fc"><span id="eNumT"></span><span class="muted" id="eNumC" style="font-family:system-ui;font-size:12px">📋 copiar</span></button></label>
     <label class="f s2"><span>Título</span><input id="eTit" value="${esc(e.titulo)}" placeholder="Ex.: Apresentar contrarrazões"></label>
     <label class="f"><span>Data</span><input id="eData" type="date" value="${e.data}"></label>
