@@ -310,10 +310,12 @@ function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('sh
 function lsGet(k,d){ try{ return localStorage.getItem(k) ?? d; }catch(e){ return d; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 /* filtros recolhíveis: a escolha fica guardada por tela */
-const filtVis = k => lsGet('fbb_fv_'+k,'1')!=='0';
+// no celular os filtros começam recolhidos (preferência separada da do computador)
+const fvKey = k => (matchMedia('(max-width:700px)').matches?'fbb_fvm_':'fbb_fv_')+k;
+const filtVis = k => lsGet(fvKey(k), matchMedia('(max-width:700px)').matches?'0':'1')!=='0';
 function caixaFiltros(k, html, n=0){ const v=filtVis(k);
   return `<div class="no-print" style="margin-bottom:10px"><button class="btn sm" onclick="togFiltros('${k}',this)" data-n="${n}">${v?'▴ Esconder filtros':'▾ Mostrar filtros'}${n?` · ${n} ativo${n>1?'s':''}`:''}</button></div><div id="fbox-${k}" class="${v?'':'hidden'}">${html}</div>`; }
-window.togFiltros=(k,b)=>{ const v=!filtVis(k); lsSet('fbb_fv_'+k, v?'1':'0'); document.getElementById('fbox-'+k)?.classList.toggle('hidden',!v); const n=+b.dataset.n; b.textContent=(v?'▴ Esconder filtros':'▾ Mostrar filtros')+(n?` · ${n} ativo${n>1?'s':''}`:''); };
+window.togFiltros=(k,b)=>{ const v=!filtVis(k); lsSet(fvKey(k), v?'1':'0'); document.getElementById('fbox-'+k)?.classList.toggle('hidden',!v); const n=+b.dataset.n; b.textContent=(v?'▴ Esconder filtros':'▾ Mostrar filtros')+(n?` · ${n} ativo${n>1?'s':''}`:''); };
 
 const S = {
   user:null, escopo: lsGet('fbb_escopo','pessoal'), view:'painel', area: lsGet('fbb_area','fin'), viewFin:'painel', viewProc:'p_painel',
