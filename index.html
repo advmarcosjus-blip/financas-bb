@@ -432,15 +432,18 @@ const dataValida = d => !!d && d >= '2000-01-01' && d <= '2100-12-31';
 function saldoConta(c){
   let s = Number(c.saldo_inicial)||0;
   for(const l of S.lanc){
-    if(!l.pago) continue;
+    // compra no cartão entra no limite usado na hora, mesmo antes de a fatura ser paga
+    if(!l.pago && !(l.tipo!=='transferencia' && l.conta_id===c.id && c.tipo==='cartao')) continue;
     const v = Number(l.valor);
     if(l.tipo==='transferencia'){ if(l.conta_id===c.id) s-=v; if(l.conta_destino_id===c.id) s+=v; }
     else if(l.conta_id===c.id){ s += l.tipo==='receita'? v : -v; }
   }
   return s;
 }
+const ehCompraCartao = l => l.tipo!=='transferencia' && byId(S.contas,l.conta_id)?.tipo==='cartao';
 function statusL(l){
   if(l.pago) return {cls:'ok', t: l.tipo==='receita'?'Recebido':'Pago'};
+  if(ehCompraCartao(l)) return (l.vencimento||l.data)<hoje() ? {cls:'late', t:'Fatura vencida'} : {cls:'wait', t:'Na fatura'};
   const v = l.vencimento || l.data;
   if(v < hoje()) return {cls:'late', t:'Vencido'};
   return {cls:'wait', t: l.tipo==='receita'?'A receber':'A pagar'};
@@ -643,7 +646,7 @@ function optsBar(){
 }
 function itemPend(l){
   const st=statusL(l);
-  return `<div class="list-item"><span class="pill ${st.cls}">${st.t}</span><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}<br><span class="muted">${fdata(l.vencimento||l.data)}${l.favorecido_id?' · '+esc(nomeFav(l.favorecido_id)):''}${l.cliente_id?' · '+esc(nomeCli(l.cliente_id)):''}</span></span><b>${brl(l.valor)}</b>${btnBoleto(l)}<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></div>`;
+  return `<div class="list-item"><span class="pill ${st.cls}">${st.t}</span><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}<br><span class="muted">${fdata(l.vencimento||l.data)}${l.favorecido_id?' · '+esc(nomeFav(l.favorecido_id)):''}${l.cliente_id?' · '+esc(nomeCli(l.cliente_id)):''}</span></span><b>${brl(l.valor)}</b>${btnBoleto(l)}${ehCompraCartao(l)?'':`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button>`}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></div>`;
 }
 /* ---------- BOLETOS EFÍ (só receitas do Escritório, só o dono) ---------- */
 const ST_BOL = {new:'Novo',waiting:'Aguardando pagamento',link:'Aguardando',paid:'Pago',settled:'Pago (baixa manual)',identified:'Pago',unpaid:'Não pago',canceled:'Cancelado',expired:'Expirado',refunded:'Devolvido',contested:'Contestado'};
@@ -739,7 +742,7 @@ function tabelaLanc(L){
     <td>${esc(nomeContaA(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeContaA(l.conta_destino_id)):''}</td>
     <td>${fdata(l.vencimento)}</td><td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transferência':st.t}</span></td>
     <td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td>
-    <td class="num no-print">${btnBoleto(l)} ${!l.pago?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}
+    <td class="num no-print">${btnBoleto(l)} ${!l.pago&&!ehCompraCartao(l)?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}
   </tbody></table>`;
 }
 
@@ -780,6 +783,20 @@ VIEWS.cartoes = () => {
     </div>`;
   }).join('');
 };
+/* quando o total pago cobre a fatura, as compras dela passam a "Pago" */
+function itensFatura(c, mes){ return S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && mesFatura(c,l.data)===mes); }
+function faturaQuitada(c, mes){
+  const it=itensFatura(c,mes); const total=it.reduce((s,l)=>s+(l.tipo==='despesa'?1:-1)*Number(l.valor),0);
+  const pago=S.lanc.filter(l=>l.tipo==='transferencia' && l.conta_destino_id===c.id && l.obs===('fatura:'+mes)).reduce((s,l)=>s+Number(l.valor),0);
+  return total>0 && pago>=total-0.005;
+}
+async function quitarFatura(c, mes, dataPg){
+  if(!faturaQuitada(c,mes)) return 0;
+  const abertos=itensFatura(c,mes).filter(l=>!l.pago); if(!abertos.length) return 0;
+  const upd={pago:true,data_pagamento:dataPg};
+  await q(sb.from('lancamentos').update(upd).in('id',abertos.map(l=>l.id))); abertos.forEach(l=>Object.assign(l,upd));
+  return abertos.length;
+}
 window.pagarFatura = (cartaoId, valor) => {
   const c = byId(S.contas,cartaoId);
   const origens = contasE().filter(x=>x.tipo!=='cartao'&&x.ativo);
@@ -793,7 +810,8 @@ window.pagarFatura = (cartaoId, valor) => {
     const d=$('#pfData').value;
     const row = {escopo:S.escopo,tipo:'transferencia',descricao:'Pagamento fatura '+c.nome,valor:Number($('#pfValor').value),data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:$('#pfConta').value,conta_destino_id:c.id,obs:'fatura:'+S.mes};
     const ins = await q(sb.from('lancamentos').insert(row).select()); S.lanc=ins.concat(S.lanc);
-    fecharModal(); toast('Fatura paga.'); render();
+    const r = await quitarFatura(c, S.mes, d);
+    fecharModal(); toast(r?'Fatura paga. '+r+' compra(s) quitada(s).':'Pagamento registrado. A fatura ainda tem saldo em aberto.'); render();
   };
 };
 
@@ -878,7 +896,7 @@ function tabelaHon(L){
   if(!L.length) return '<div class="empty">Nenhum honorário neste mês.</div>';
   L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data));
   return `<table><thead><tr><th>Vencimento</th><th>Cliente</th><th>Processo</th><th>Natureza</th><th>Descrição</th><th>Situação</th><th class="num">Valor</th><th></th></tr></thead><tbody>${L.map(l=>{const st=statusL(l); const p=byId(S.processos,l.processo_id);
-    return `<tr><td>${fdata(l.vencimento||l.data)}</td><td>${esc(nomeCli(l.cliente_id))}</td><td>${esc(p?.numero||'')}</td><td>${NAT[l.natureza_honorario]}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}</td><td><span class="pill ${st.cls}">${st.t}</span></td><td class="num">${brl(l.valor)}</td><td class="num">${btnBoleto(l)} ${!l.pago?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;}).join('')}</tbody></table>`;
+    return `<tr><td>${fdata(l.vencimento||l.data)}</td><td>${esc(nomeCli(l.cliente_id))}</td><td>${esc(p?.numero||'')}</td><td>${NAT[l.natureza_honorario]}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}</td><td><span class="pill ${st.cls}">${st.t}</span></td><td class="num">${brl(l.valor)}</td><td class="num">${btnBoleto(l)} ${!l.pago&&!ehCompraCartao(l)?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;}).join('')}</tbody></table>`;
 }
 
 /* ---------- CUSTAS ---------- */
@@ -1362,9 +1380,10 @@ window.formLanc = (id, pre={}) => {
     const conta=$('#lConta').value||null, cartao=byId(S.contas,conta);
     const ehCartao = cartao?.tipo==='cartao' && tipo!=='transferencia';
     if(tipo==='transferencia' && (!conta || !$('#lDestino').value || conta===$('#lDestino').value)){ $('#lErr2').textContent='Escolha contas de origem e destino diferentes.'; return; }
-    let pago = tipo==='transferencia' || ehCartao ? true : $('#lPago').checked;
+    // compra no cartão fica em aberto até a fatura ser paga
+    let pago = tipo==='transferencia' ? true : ehCartao ? (ed && ed.conta_id===conta ? !!ed.pago : false) : $('#lPago').checked;
     const venc = tipo==='transferencia' ? data : ehCartao ? vencFatura(cartao, mesFatura(cartao,data)) : ($('#lVenc').value || data);
-    const base = {escopo:tipo==='transferencia'?(escConta(conta)||S.escopo):S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(ed?.data_pagamento||(ehCartao||tipo==='transferencia'?data:hoje())):null,
+    const base = {escopo:tipo==='transferencia'?(escConta(conta)||S.escopo):S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(ed?.data_pagamento||(tipo==='transferencia'?data:hoje())):null,
       conta_id:conta,conta_destino_id:tipo==='transferencia'?$('#lDestino').value:null,categoria_id:tipo==='transferencia'?null:($('#lCat').value||null),
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
@@ -1387,7 +1406,7 @@ window.formLanc = (id, pre={}) => {
         const d=addMeses(data,i);
         const v = dividir && i===0 ? Math.round((valor - vParc*(n-1))*100)/100 : vParc;
         const r={...base, valor:v, data:d, grupo_id:grupo, parcela:n>1?i+1:null, total_parcelas:n>1?n:null};
-        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.data_pagamento=d; }
+        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; }
         else if(tipo!=='transferencia'){ r.vencimento=addMeses(venc,i); if(i>0){ r.pago=false; r.data_pagamento=null; } }
         rows.push(r);
       }
