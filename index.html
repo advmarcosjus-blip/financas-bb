@@ -907,7 +907,8 @@ VIEWS.relatorios = () => {
     <div class="tbl-wrap" style="max-height:none">${relTabela(L,ref,ambos)}</div></div>`;
 
   // gráfico de evolução (mês a mês, ou ano a ano se o período for longo)
-  const meses=[]; let cur=ym(de); const fim=ym(ate); let guard=0; while(cur<=fim && guard<400){ meses.push(cur); cur=ym(addMeses(cur+'-01',1)); guard++; }
+  const datasL=L.map(l=>ref(l)).filter(Boolean).sort();
+  const meses=[]; let cur=ym(RF.preset==='tudo'&&datasL.length?datasL[0]:de); const fim=ym(RF.preset==='tudo'&&datasL.length?datasL[datasL.length-1]:ate); let guard=0; while(cur<=fim && guard<400){ meses.push(cur); cur=ym(addMeses(cur+'-01',1)); guard++; }
   const porAno = meses.length>24;
   const chaves = porAno ? [...new Set(L.map(l=>ref(l).slice(0,4)))].sort() : meses;
   const kOf = l => porAno ? ref(l).slice(0,4) : ym(ref(l));
