@@ -211,7 +211,7 @@ CUSTOM.proc = {
 function itemEvento(e){
   const st=evStatus(e), p=byId(S.processos,e.processo_id);
   return `<div class="list-item"><input type="checkbox" ${e.concluido?'checked':''} ${pode('agenda','editar')?'':'disabled'} title="Concluído" onchange="concluirEvento('${e.id}',this.checked)">
-    <span class="grow" style="cursor:pointer" onclick="${pode('agenda','editar')?`formEvento('${e.id}')`:''}"><b>${esc(e.titulo)}</b> <span class="pill neu">${TIPOS_EV[e.tipo]||e.tipo}</span><br>
+    <span class="grow" style="cursor:pointer" onclick="${pode('agenda','editar')?`formEvento('${e.id}')`:''}"><b>${esc(e.titulo)}</b> <span class="pill" style="background:${(COR_EV[e.tipo]||'#5f6670')}22;color:${e.tipo==='prazo'?'#8a6500':(COR_EV[e.tipo]||'#5f6670')};border:1px solid ${(COR_EV[e.tipo]||'#5f6670')}66">${TIPOS_EV[e.tipo]||e.tipo}</span><br>
     <span class="muted">${fdata(e.data)}${e.hora?' às '+e.hora.slice(0,5):''}${p?' · '+esc(p.numero||p.acao||''):''}${(e.cliente_id||p?.cliente_id)?' · '+esc(nomeCli(e.cliente_id||p.cliente_id)):''}</span></span>
     <span class="pill ${st.cls}">${st.t}</span></div>`;
 }
@@ -558,7 +558,7 @@ window.formAndamento = (pid, id) => {
 /* =====================================================================
    AGENDA (lista, dia, semana, mês)
    ===================================================================== */
-const COR_EV = {prazo:'#c62828', audiencia:'#6a4ce2', impulso:'#b26b00', reuniao:'#1f5f8b', diligencia:'#00897b', outro:'#5f6670'};
+const COR_EV = {prazo:'#d4a017', audiencia:'#c62828', impulso:'#b26b00', reuniao:'#1f5f8b', diligencia:'#00897b', outro:'#5f6670'};
 const DIAS_SEM = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const MESES_N = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 Object.assign(AG, {modo: lsGet('fbb_ag_modo','mes'), ref: hoje(), busca:'', proc:''}, AG);
@@ -570,7 +570,7 @@ function agEventos(){
   return E.sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
 }
 const chipEv = e => { const c=COR_EV[e.tipo]||'#5f6670', atras=!e.concluido&&e.data<hoje();
-  return `<div onclick="event.stopPropagation();${pode('agenda','editar')?`formEvento('${e.id}')`:''}" title="${esc(e.titulo)}" style="cursor:pointer;font-size:11.5px;line-height:1.3;padding:2px 5px;margin-top:2px;border-radius:4px;background:${c}1a;border-left:3px solid ${atras?'#c62828':c};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${e.concluido?'text-decoration:line-through;opacity:.6':''}">${e.hora?'<b>'+e.hora.slice(0,5)+'</b> ':''}${esc(e.titulo)}</div>`; };
+  return `<div onclick="event.stopPropagation();${pode('agenda','editar')?`formEvento('${e.id}')`:''}" title="${esc(e.titulo)}" style="cursor:pointer;font-size:11.5px;line-height:1.3;padding:2px 5px;margin-top:2px;border-radius:4px;background:${c}22;border-left:3px solid ${c};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${e.concluido?'text-decoration:line-through;opacity:.6':''}">${atras?'<b style="color:#c62828">⚠</b> ':''}${e.hora?'<b>'+e.hora.slice(0,5)+'</b> ':''}${esc(e.titulo)}</div>`; };
 const isoDe = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const inicioSemana = iso => { const d=new Date(iso+'T12:00'); d.setDate(d.getDate()-d.getDay()); return isoDe(d); };
 window.agNav = dir => { const d=new Date(AG.ref+'T12:00');
