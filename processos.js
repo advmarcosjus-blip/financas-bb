@@ -354,30 +354,29 @@ window.formCliente = (id, aoSalvar) => {
     <label class="f"><span>Estado civil</span><input id="kEc" value="${esc(c.estado_civil||'')}" list="dlEc"><datalist id="dlEc">${ESTADOS_CIVIS.map(e=>`<option value="${e}">`).join('')}</datalist></label>
     <label class="f s2"><span>Profissão</span><input id="kProf" value="${esc(c.profissao||'')}"></label>
     <label class="f"><span>Telefone</span><input id="kTel" value="${esc(c.telefone||'')}"></label>
-    <label class="f"><span>E-mail</span><input id="kEmail" value="${esc(c.email||'')}"></label>
-    <div class="s2 muted" style="font-size:12px;text-transform:uppercase;margin:6px 0 6px">Endereço</div>
+    <label class="f s2"><span>E-mail</span><input id="kEmail" value="${esc(c.email||'')}"></label>
+    <label class="chk" style="align-self:end;margin-bottom:14px"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
+    <div class="s4 muted" style="font-size:12px;text-transform:uppercase;margin:6px 0 6px;border-top:1px solid var(--line);padding-top:10px">Endereço <span id="kCepSt" style="text-transform:none;margin-left:8px">Digite o CEP para preencher o endereço.</span></div>
     <label class="f"><span>CEP</span><input id="kCep" value="${esc(c.cep||'')}" placeholder="00000-000" inputmode="numeric"></label>
-    <div class="muted" id="kCepSt" style="align-self:end;margin-bottom:14px;font-size:12.5px">Digite o CEP para preencher o endereço.</div>
     <label class="f"><span>Tipo de logradouro</span><select id="kTipoLog"><option value="">—</option>${TIPOS_LOG.map(t=>`<option ${c.tipo_logradouro===t?'selected':''}>${t}</option>`).join('')}</select></label>
-    <label class="f"><span>Logradouro</span><input id="kLog" value="${esc(c.logradouro||'')}" placeholder="Ex.: Safira"></label>
+    <label class="f s2"><span>Logradouro</span><input id="kLog" value="${esc(c.logradouro||'')}" placeholder="Ex.: Safira"></label>
     <label class="f"><span>Número</span><input id="kNum" value="${esc(c.numero||'')}" placeholder="s/n se não houver"></label>
     <label class="f"><span>Complemento</span><input id="kComp" value="${esc(c.complemento||'')}" placeholder="Apto, casa, sala..."></label>
     <label class="f"><span>Bairro</span><input id="kBai" value="${esc(c.bairro||'')}"></label>
     <label class="f"><span>Cidade</span><input id="kCid" value="${esc(c.cidade||'')}"></label>
     <label class="f"><span>UF</span><select id="kUf"><option value="">—</option>${UFS.map(u=>`<option ${(c.uf||'')===u?'selected':''}>${u}</option>`).join('')}</select></label>
-    <div class="s2 muted" id="kEndPrev" style="font-size:12.5px;margin:-4px 0 10px"></div>
-    ${c.endereco && !c.logradouro ? `<div class="s2 muted" style="font-size:12.5px;margin:-4px 0 10px">Endereço cadastrado antes: ${esc(c.endereco)}</div>`:''}
-    <div class="s2" id="kRepBox" style="border:1px solid #f0d48a;background:#fffaf0;border-radius:8px;padding:10px 12px;margin-bottom:12px">
+    <div class="s2 muted" id="kEndPrev" style="font-size:12.5px;align-self:end;margin-bottom:14px"></div>
+    ${c.endereco && !c.logradouro ? `<div class="s4 muted" style="font-size:12.5px;margin:-4px 0 10px">Endereço cadastrado antes: ${esc(c.endereco)}</div>`:''}
+    <div class="s4" id="kRepBox" style="border:1px solid #f0d48a;background:#fffaf0;border-radius:8px;padding:10px 12px;margin-bottom:12px">
       <div id="kRepAviso" style="font-size:13px;margin-bottom:8px"></div>
       <label class="chk" id="kIncW" style="margin-bottom:8px"><input type="checkbox" id="kInc" ${c.incapaz?'checked':''}> Maior incapaz (curatela ou interdição)</label>
-      <div class="fgrid"><label class="f"><span id="kRepL">Representante legal</span><div class="row"><select id="kRep" class="grow" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><option value="">— escolha —</option>${S.clientes.filter(x=>x.id!==id && (x.tipo||'PF')==='PF').map(x=>`<option value="${x.id}" ${x.id===c.representante_id?'selected':''}>${esc(x.nome)}${x.documento?' · '+esc(x.documento):''}</option>`).join('')}</select><button class="btn sm" type="button" id="kRepNovo">Novo</button></div></label>
-      <label class="f"><span>Qualidade (como aparece no documento)</span><input id="kRepQ" list="dlRepQ" value="${esc(c.representante_qualidade||'')}" placeholder="Ex.: sua mãe, seu sócio-administrador"><datalist id="dlRepQ">${QUALIDADES_REP.map(x=>`<option value="${x}">`).join('')}</datalist></label></div>
+      <div class="fgrid"><label class="f s2"><span id="kRepL">Representante legal</span><div class="row"><select id="kRep" class="grow" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><option value="">— escolha —</option>${S.clientes.filter(x=>x.id!==id && (x.tipo||'PF')==='PF').map(x=>`<option value="${x.id}" ${x.id===c.representante_id?'selected':''}>${esc(x.nome)}${x.documento?' · '+esc(x.documento):''}</option>`).join('')}</select><button class="btn sm" type="button" id="kRepNovo">Novo</button></div></label>
+      <label class="f s2"><span>Qualidade (como aparece no documento)</span><input id="kRepQ" list="dlRepQ" value="${esc(c.representante_qualidade||'')}" placeholder="Ex.: sua mãe, seu sócio-administrador"><datalist id="dlRepQ">${QUALIDADES_REP.map(x=>`<option value="${x}">`).join('')}</datalist></label></div>
       <div class="muted" style="font-size:12px">O representante é cadastrado como cliente (pessoa física), com os próprios dados. Ele assina os documentos pelo cliente.</div></div>
-    <label class="chk s2"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
-    <label class="f s2"><span>Observações</span><textarea id="kObs" rows="2">${esc(c.obs||'')}</textarea></label>
+    <label class="f s4"><span>Observações</span><textarea id="kObs" rows="2">${esc(c.obs||'')}</textarea></label>
   </div>
   <div class="err" id="kErr"></div>
-  <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="kDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="kOk">Salvar</button></div>`);
+  <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="kDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="kOk">Salvar</button></div>`, {largo:true});
   $('#kTipo').value=c.tipo||'PF'; $('#kGen').value=c.genero||'';
   const ajusta=()=>{ const pj=$('#kTipo').value==='PJ'; $('#kDocL').textContent = pj?'CNPJ':'CPF';
     const idade=idadeDe($('#kNasc').value), menor=!pj && idade!==null && idade<18, inc=!pj && $('#kInc').checked;

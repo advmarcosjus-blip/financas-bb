@@ -127,6 +127,13 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:2px soli
 /* modal */
 #modal{position:fixed;inset:0;background:rgba(15,20,30,.45);display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;z-index:50;overflow:auto}
 .modal-box{background:#fff;border-radius:14px;width:100%;max-width:560px;padding:22px}
+.modal-box.largo{max-width:920px}
+.modal-box.largo .fgrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.modal-box.largo .fgrid .s4{grid-column:1/-1}
+@media (max-width:820px){ .modal-box.largo .fgrid{grid-template-columns:1fr 1fr} }
+.sair-aviso{background:#fff4e5;border:1px solid #f0c27a;border-radius:8px;padding:10px 12px;margin:-6px 0 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+@keyframes treme{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.modal-box.treme{animation:treme .25s 2}
 .modal-box h3{margin:0 0 16px;font-size:18px}
 /* Pessoal: paleta tijolo */
 body.esc-pessoal:not(.area-proc){ --side:#4a1d0f; --side-ink:#ecd3c7; --accent:#b5532a; --accent-soft:#f8ebe4; --bg:#f8f4f2; }
@@ -1399,9 +1406,23 @@ window.baixar = id => {
 };
 
 /* ================= MODAL ================= */
-function abrirModal(html){ delete $('#modalBox').dataset.tipo; $('#modalBox').innerHTML=html; $('#modal').classList.remove('hidden'); const f=$('#modalBox').querySelector('input:not([type=checkbox]),select'); if(f) setTimeout(()=>f.focus(),30); }
-window.fecharModal = () => $('#modal').classList.add('hidden');
-$('#modal').addEventListener('mousedown', e => { if(e.target.id==='modal') fecharModal(); });
+let modalSujo=false;
+function abrirModal(html, opts={}){ delete $('#modalBox').dataset.tipo; modalSujo=false; $('#modalBox').classList.toggle('largo',!!opts.largo); $('#modalBox').innerHTML=html; $('#modal').classList.remove('hidden'); const f=$('#modalBox').querySelector('input:not([type=checkbox]),select'); if(f) setTimeout(()=>f.focus(),30); }
+window.fecharModal = () => { modalSujo=false; $('#modal').classList.add('hidden'); };
+$('#modalBox').addEventListener('input', () => { modalSujo=true; });
+$('#modalBox').addEventListener('change', e => { if(e.target.matches('input,select,textarea')) modalSujo=true; });
+// clique fora ou Esc: se já digitou algo, pergunta antes de fechar
+function tentarFechar(){
+  if(!modalSujo){ fecharModal(); return; }
+  const box=$('#modalBox'); box.classList.remove('treme'); void box.offsetWidth; box.classList.add('treme');
+  if(box.querySelector('.sair-aviso')) return;
+  const av=document.createElement('div'); av.className='sair-aviso';
+  av.innerHTML='<b class="grow">Há dados digitados nesta janela. Sair sem salvar?</b><button class="btn sm pri" type="button">Continuar editando</button><button class="btn sm danger" type="button">Sair sem salvar</button>';
+  const [cont,sair]=av.querySelectorAll('button'); cont.onclick=()=>av.remove(); sair.onclick=()=>fecharModal();
+  const h=box.querySelector('h3'); h ? h.after(av) : box.prepend(av); av.scrollIntoView({block:'nearest'});
+}
+$('#modal').addEventListener('mousedown', e => { if(e.target.id==='modal') tentarFechar(); });
+document.addEventListener('keydown', e => { if(e.key==='Escape' && !$('#modal').classList.contains('hidden')) tentarFechar(); });
 document.addEventListener('keydown', e => { if(e.key==='Escape') fecharModal(); });
 function confirmar(msg, fn){
   abrirModal(`<h3>Confirmar</h3><p>${esc(msg)}</p><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn danger" id="cfOk">Excluir</button></div>`);
@@ -1412,6 +1433,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=20"></script>
+<script src="processos.js?v=21"></script>
 </body>
 </html>
