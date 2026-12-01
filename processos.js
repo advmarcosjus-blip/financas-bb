@@ -985,9 +985,55 @@ async function abrirPdf(janela, arquivos){
 }
 
 VIEWS.p_contratos = () => {
-  $('#view').innerHTML = `<div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:75vh"><table><thead><tr><th>Data</th><th>Nº</th><th>Modelo</th><th>Cliente</th><th>Objeto</th>${verFin()?'<th class="num">Total</th>':''}</tr></thead><tbody>
-  ${S.contratos.map(k=>`<tr style="cursor:pointer" onclick="${k.cliente_id?`abrirCliente('${k.cliente_id}')`:''}"><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${esc(k.modelo||'')}</td><td>${esc(nomeCli(k.cliente_id))}</td><td>${esc(k.dados?.objeto||'')}</td>${verFin()?`<td class="num">${k.total?brl(k.total):''}</td>`:''}</tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhum contrato gerado ainda.</td></tr>'}
-  </tbody></table></div></div>`;
+  const ed=pode('contratos','gerar');
+  $('#view').innerHTML = `<div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:75vh"><table><thead><tr><th>Data</th><th>Nº</th><th>Modelo</th><th>Cliente</th><th>Objeto</th>${verFin()?'<th class="num">Total</th>':''}<th></th></tr></thead><tbody>
+  ${S.contratos.map(k=>`<tr><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${esc(k.modelo||'')}</td><td>${k.cliente_id?`<a href="#" onclick="event.preventDefault();abrirCliente('${k.cliente_id}')">${esc(nomeCli(k.cliente_id))}</a>`:''}</td><td>${esc(k.dados?.objeto||'')}</td>${verFin()?`<td class="num">${k.total?brl(k.total):''}</td>`:''}
+    <td class="num" style="white-space:nowrap"><button class="btn sm" onclick="ctrArquivo('${k.id}',false)">Word</button> <button class="btn sm" onclick="ctrArquivo('${k.id}',true)">PDF</button> ${ed?`<button class="btn sm" onclick="ctrEditar('${k.id}')">Editar</button>`:''}</td></tr>`).join('')||`<tr><td colspan="7" class="empty">Nenhum contrato gerado.</td></tr>`}
+  </tbody></table></div></div>
+  <p class="muted" style="font-size:12.5px">Word abre o contrato para editar livremente ou imprimir. PDF sai pronto para imprimir. A qualificação do cliente é sempre puxada do cadastro atual.</p>`;
+};
+/* refaz o contrato a partir dos dados salvos, com a qualificação atual do cliente */
+function dadosContrato(k){
+  const d=JSON.parse(JSON.stringify(k.dados||{})); const c=byId(S.clientes,k.cliente_id);
+  if(c) Object.assign(d,{nome:c.nome,nacionalidade:c.nacionalidade||'',estado_civil:c.estado_civil||'',profissao:c.profissao||'',rg:c.rg||'',orgao_rg:c.orgao_rg||'',cpf:c.documento||'',endereco:c.endereco||'',qualificacao:qualificacao(c).split(MARCA).join(''),...qualPartes(c),assinatura:assinatura(c)});
+  if(!d.numero_contrato) d.numero_contrato=k.numero||'';
+  return d;
+}
+window.ctrArquivo = async (id, pdf) => {
+  const k=S.contratos.find(x=>x.id===id); const m=S.modelos.find(x=>x.nome===k.modelo);
+  if(!m){ toast('O modelo "'+k.modelo+'" não existe mais em Modelos.'); return; }
+  try{
+    const doc=new window.docxtemplater(new PizZip(await baixarModelo(m)),{paragraphLoop:true,linebreaks:true,nullGetter:()=>''});
+    doc.render(dadosContrato(k));
+    const blob=doc.getZip().generate({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+    const nome=`${k.modelo} ${k.numero||''} - ${nomeCli(k.cliente_id)}`.replace(/[\\/:*?"<>|]/g,'-');
+    if(!pdf){ baixarBlob(blob,nome+'.docx'); return; }
+    toast('Convertendo para PDF...');
+    const token=await tokenMicrosoft(); baixarBlob(await converterPdf(token,blob), nome+'.pdf');
+  }catch(e){ toast('Erro ao gerar: '+(e.message||e)); }
+};
+window.ctrEditar = id => {
+  const k=S.contratos.find(x=>x.id===id); const d=k.dados||{};
+  const fixos=[['numero_contrato','Nº do contrato'],['cidade','Cidade'],['data_extenso','Data (por extenso)']];
+  const outros=Object.keys(TAG_ROTULO).filter(t=>t in d && !['numero_contrato','cidade','numero_processo','vara','parte_contraria'].includes(t)).map(t=>[t,TAG_ROTULO[t]]);
+  const inp=([t,r])=>`<label class="f${/objeto|forma_pagamento/.test(t)?' s2':''}"><span>${esc(r)}</span>${t==='objeto'?`<textarea data-t="${t}" rows="2">${esc(t==='numero_contrato'?(d[t]||k.numero||''):(d[t]||''))}</textarea>`:`<input data-t="${t}" value="${esc(t==='numero_contrato'?(d[t]||k.numero||''):(d[t]||''))}">`}</label>`;
+  const itens=Array.isArray(d.itens)?d.itens:[];
+  abrirModal(`<h3>Editar contrato ${esc(k.numero||'')}</h3>
+  <p class="muted" style="font-size:12.5px;margin-top:0">${esc(k.modelo)} · ${esc(nomeCli(k.cliente_id))}. A qualificação vem do cadastro do cliente: para corrigi-la, edite o cliente.</p>
+  <div class="fgrid">${fixos.concat(outros).map(inp).join('')}</div>
+  ${itens.length?`<h4 style="margin:12px 0 6px">Itens de honorários</h4>${itens.map((it,i)=>`<div class="fgrid"><label class="f"><span>Item ${i+1}</span><input data-i="${i}" data-c="descricao" value="${esc(it.descricao||'')}"></label><label class="f"><span>Fundamentação · ${esc(it.valor||'')}</span><input data-i="${i}" data-c="fundamentacao" value="${esc(it.fundamentacao||'')}"></label></div>`).join('')}<p class="muted" style="font-size:12px">Valores e parcelas não mudam aqui, porque já geraram lançamentos no financeiro. Para outros ajustes, baixe em Word e edite.</p>`:''}
+  <div class="err" id="ceErr"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn" id="ceWord">Salvar e baixar Word</button><button class="btn pri" id="ceOk">Salvar</button></div>`,{largo:true});
+  const salvar=async()=>{
+    const nd=JSON.parse(JSON.stringify(d));
+    document.querySelectorAll('#modalBox [data-t]').forEach(el=>nd[el.dataset.t]=el.value.trim());
+    document.querySelectorAll('#modalBox [data-i]').forEach(el=>{ nd.itens[+el.dataset.i][el.dataset.c]=el.value.trim(); });
+    const upd={dados:nd,numero:nd.numero_contrato||null};
+    await q(sb.from('contratos').update(upd).eq('id',k.id)); Object.assign(k,upd);
+    modalSujo=false; fecharModal(); toast('Contrato atualizado.'); render();
+  };
+  $('#ceOk').onclick=salvar;
+  $('#ceWord').onclick=async()=>{ await salvar(); ctrArquivo(k.id,false); };
 };
 
 /* ---------- MODELOS ---------- */
