@@ -7,6 +7,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pizzip@3.1.7/dist/pizzip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docxtemplater@3.55.0/build/docxtemplater.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js"></script>
 <style>
 :root{
   --bg:#f4f5f7; --surface:#fff; --line:#e3e5e9; --ink:#191919; --ink2:#5f6670; --ink3:#8a9099;
@@ -32,6 +36,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 aside{background:var(--side);color:var(--side-ink);padding:18px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;overflow:auto}
 .brand{font-weight:700;color:#fff;font-size:17px;padding:4px 10px 14px}
 .brand small{display:block;font-weight:400;color:var(--side-ink);font-size:12px}
+.area-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 4px 10px}
+.area-switch button{border:1px solid rgba(255,255,255,.18);background:none;color:var(--side-ink);padding:9px 4px;border-radius:8px;cursor:pointer;font-size:13.5px;font-weight:600}
+.area-switch button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+body.area-proc{ --accent:#1f5f8b; --accent-soft:#e6f0f7; }
 .escopo-switch{display:grid;grid-template-columns:1fr 1fr;background:rgba(255,255,255,.08);border-radius:8px;padding:3px;margin:0 4px 14px}
 .escopo-switch button{border:0;background:none;color:var(--side-ink);padding:7px 4px;border-radius:6px;cursor:pointer;font-size:13px}
 .escopo-switch button.on{background:#fff;color:var(--side);font-weight:600}
@@ -155,6 +163,10 @@ details.ms[open] summary{border-color:var(--accent)}
 <div id="app" class="hidden">
   <aside>
     <div class="brand">Finanças B&amp;B<small>Barbosa &amp; Biondi</small></div>
+    <div class="area-switch">
+      <button data-area="fin">Financeiro</button>
+      <button data-area="proc">Processos</button>
+    </div>
     <div class="escopo-switch">
       <button data-esc="pessoal">Pessoal</button>
       <button data-esc="escritorio">Escritório</button>
@@ -205,7 +217,7 @@ function lsGet(k,d){ try{ return localStorage.getItem(k) ?? d; }catch(e){ return
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 
 const S = {
-  user:null, escopo: lsGet('fbb_escopo','pessoal'), view:'painel',
+  user:null, escopo: lsGet('fbb_escopo','pessoal'), view:'painel', area: lsGet('fbb_area','fin'), viewFin:'painel', viewProc:'p_painel',
   mes: hoje().slice(0,7),
   contas:[], categorias:[], clientes:[], processos:[], socios:[], metas:[], favorecidos:[], lanc:[],
   filtro:{}
@@ -222,7 +234,6 @@ const NAV = [
   {id:'honorarios', t:'Honorários', only:'escritorio'},
   {id:'custas', t:'Custas reembolsáveis', only:'escritorio'},
   {id:'socios', t:'Divisão entre sócios', only:'escritorio'},
-  {id:'clientes', t:'Clientes e processos', only:'escritorio'},
   {sep:'Gestão'},
   {id:'favorecidos', t:'Favorecidos'},
   {id:'relatorios', t:'Relatórios'},
@@ -267,6 +278,8 @@ async function iniciar(){
   $('#userEmail').textContent = S.user.email;
   await carregar();
   await semearCategorias();
+  if(window.carregarProc) await carregarProc();
+  if(S.area==='proc') S.view=S.viewProc;
   render();
 }
 
@@ -346,24 +359,32 @@ function vencFatura(cartao, mesF){
 
 /* ================= RENDER ================= */
 function render(){
-  document.body.className = 'esc-'+S.escopo;
+  const proc = S.area==='proc' && window.NAV_PROC;
+  document.body.className = 'esc-'+S.escopo + (proc?' area-proc':'');
+  document.querySelectorAll('.area-switch button').forEach(b=>b.classList.toggle('on', b.dataset.area===(proc?'proc':'fin')));
+  document.querySelector('.escopo-switch').classList.toggle('hidden', !!proc);
   document.querySelectorAll('.escopo-switch button').forEach(b=>b.classList.toggle('on', b.dataset.esc===S.escopo));
-  const item = NAV.find(n=>n.id===S.view);
+  const navList = proc ? NAV_PROC : NAV;
+  if(!VIEWS[S.view] || (proc && !S.view.startsWith('p_')) || (!proc && S.view.startsWith('p_'))) S.view = proc ? 'p_painel' : 'painel';
+  const item = navList.find(n=>n.id===S.view);
   if(item?.only && item.only!==S.escopo) S.view='painel';
-  $('#nav').innerHTML = NAV.filter(n=>!n.only||n.only===S.escopo).map(n=> n.sep ? `<div class="sep">${n.sep}</div>` : `<a data-v="${n.id}" class="${n.id===S.view?'on':''}">${n.t}</a>`).join('');
-  $('#title').textContent = NAV.find(n=>n.id===S.view).t;
-  $('#tagEsc').textContent = S.escopo==='pessoal'?'Pessoal':'Escritório';
+  if(proc) S.viewProc=S.view; else S.viewFin=S.view;
+  const ativo = proc && window.PROC_PAI ? (PROC_PAI[S.view]||S.view) : S.view;
+  $('#nav').innerHTML = navList.filter(n=>!n.only||n.only===S.escopo).map(n=> n.sep ? `<div class="sep">${n.sep}</div>` : `<a data-v="${n.id}" class="${n.id===ativo?'on':''}">${n.t}</a>`).join('');
+  $('#title').textContent = (navList.find(n=>n.id===S.view)||{}).t || (window.tituloProc?tituloProc():'');
+  $('#tagEsc').textContent = proc ? 'Processos' : (S.escopo==='pessoal'?'Pessoal':'Escritório');
   const [y,m] = S.mes.split('-').map(Number);
   $('#pLabel').textContent = MESES[m-1]+' '+y;
-  $('#periodoBox').classList.toggle('hidden', ['cadastros','clientes','metas','pendentes','custas','favorecidos'].includes(S.view) || (S.view==='relatorios' && !['mes','mesant','tri','sem','ano','12m'].includes(RF.preset)) || (S.view==='lancamentos' && !['mes','mesant','tri','sem','ano','12m'].includes(LF.preset)));
+  $('#periodoBox').classList.toggle('hidden', !!proc || ['cadastros','clientes','metas','pendentes','custas','favorecidos'].includes(S.view) || (S.view==='relatorios' && !['mes','mesant','tri','sem','ano','12m'].includes(RF.preset)) || (S.view==='lancamentos' && !['mes','mesant','tri','sem','ano','12m'].includes(LF.preset)));
+  if(proc && window.botaoNovoProc) botaoNovoProc(); else { $('#btnNovo').classList.remove('hidden'); $('#btnNovo').textContent='+ Lançamento'; $('#btnNovo').onclick=()=>formLanc(); }
   destruirGraficos();
   VIEWS[S.view]();
 }
+document.querySelector('.area-switch').onclick = e => { const b=e.target.closest('button'); if(!b) return; S.area=b.dataset.area; lsSet('fbb_area',S.area); S.view = S.area==='proc' ? S.viewProc : S.viewFin; render(); window.scrollTo(0,0); };
 document.querySelector('.escopo-switch').onclick = e => { const b=e.target.closest('button'); if(!b) return; S.escopo=b.dataset.esc; lsSet('fbb_escopo',S.escopo); LF.cats=[];LF.contas=[];LF.favs=[];RF.cats=[];RF.contas=[];RF.favs=[]; render(); };
 $('#nav').onclick = e => { const a=e.target.closest('a[data-v]'); if(!a) return; S.view=a.dataset.v; render(); window.scrollTo(0,0); };
 $('#pPrev').onclick = () => { S.mes = ym(addMeses(S.mes+'-01',-1)); render(); };
 $('#pNext').onclick = () => { S.mes = ym(addMeses(S.mes+'-01',1)); render(); };
-$('#btnNovo').onclick = () => formLanc();
 
 let graficos=[];
 function destruirGraficos(){ graficos.forEach(g=>g.destroy()); graficos=[]; }
@@ -1158,5 +1179,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
+<script src="processos.js"></script>
 </body>
 </html>

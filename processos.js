@@ -1,0 +1,653 @@
+/* =====================================================================
+   GESTÃO DE PROCESSOS · Finanças B&B
+   Clientes (cadastro único), processos, andamentos, agenda e documentos.
+   ===================================================================== */
+
+window.NAV_PROC = [
+  {id:'p_painel', t:'Painel'},
+  {id:'p_clientes', t:'Clientes'},
+  {id:'p_processos', t:'Processos'},
+  {id:'p_agenda', t:'Agenda'},
+  {sep:'Documentos'},
+  {id:'p_documentos', t:'Gerar documentos'},
+  {id:'p_contratos', t:'Contratos gerados'},
+  {id:'p_modelos', t:'Modelos'},
+];
+window.PROC_PAI = { p_cliente:'p_clientes', p_processo:'p_processos' };
+
+const STATUS_PROC = {andamento:'Em andamento', aguardando:'Aguardando distribuição', recurso:'Em grau de recurso', suspenso:'Suspenso', arquivado:'Arquivado / baixado', encerrado:'Encerrado'};
+const STATUS_COR = {andamento:'wait', aguardando:'neu', recurso:'wait', suspenso:'neu', arquivado:'neu', encerrado:'ok'};
+const SISTEMAS = ['eproc','PJe','PJe-JT','SEEU','Projudi','e-SAJ','SEI','Físico','Administrativo','Outro'];
+const POLOS = ['Autor','Réu','Requerente','Requerido','Exequente','Executado','Terceiro interessado','Outro'];
+const TIPOS_EV = {prazo:'Prazo', audiencia:'Audiência', impulso:'Impulso', reuniao:'Reunião', diligencia:'Diligência', outro:'Outro'};
+const TIPOS_AND = {anotacao:'Anotação', despacho:'Despacho', decisao:'Decisão', sentenca:'Sentença', acordao:'Acórdão', intimacao:'Intimação', peticao:'Petição protocolada', audiencia:'Audiência', outro:'Outro'};
+const ESTADOS_CIVIS = ['solteiro(a)','casado(a)','divorciado(a)','viúvo(a)','separado(a) judicialmente','em união estável'];
+const LINK_SISTEMA = {eproc:'https://eproc1g.tjmg.jus.br/eproc/', PJe:'https://pje.tjmg.jus.br/pje/login.seam', 'PJe-JT':'https://pje.trt3.jus.br/primeirograu/login.seam', SEEU:'https://seeu.pje.jus.br/seeu/'};
+
+Object.assign(S, {andamentos:[], eventos:[], modelos:[], contratos:[], procAtual:null, cliAtual:null, procAba:'dados'});
+const PF = {busca:'', status:'ativos', comarca:'', sistema:'', etiqueta:''};
+const CF = {busca:'', ativo:'1'};
+const AG = {tipo:'', concluidos:false};
+
+window.carregarProc = async () => {
+  const [a,e,m,c] = await Promise.all([
+    q(sb.from('andamentos').select('*').order('data',{ascending:false})),
+    q(sb.from('eventos').select('*').order('data')),
+    q(sb.from('modelos').select('*').order('ordem').order('nome')),
+    q(sb.from('contratos').select('*').order('created_at',{ascending:false})),
+  ]);
+  Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c});
+};
+
+window.tituloProc = () => {
+  if(S.view==='p_cliente'){ return byId(S.clientes,S.cliAtual)?.nome || 'Cliente'; }
+  if(S.view==='p_processo'){ const p=byId(S.processos,S.procAtual); return p ? (p.acao||'Processo') : 'Processo'; }
+  return '';
+};
+
+window.botaoNovoProc = () => {
+  const b=$('#btnNovo'); b.classList.remove('hidden');
+  const map = {
+    p_painel:['+ Prazo / compromisso',()=>formEvento()],
+    p_clientes:['+ Cliente',()=>formCliente()],
+    p_cliente:['+ Processo',()=>formProcesso(null,{cliente_id:S.cliAtual})],
+    p_processos:['+ Processo',()=>formProcesso()],
+    p_processo:['+ Andamento',()=>formAndamento(S.procAtual)],
+    p_agenda:['+ Prazo / compromisso',()=>formEvento()],
+  };
+  const it = map[S.view];
+  if(!it){ b.classList.add('hidden'); return; }
+  b.textContent=it[0]; b.onclick=it[1];
+};
+
+/* ---------- helpers ---------- */
+const procsDoCli = id => S.processos.filter(p=>p.cliente_id===id);
+const nomeProcCurto = p => p ? (p.numero || p.acao || 'Processo sem número') : '';
+const ultimoAnd = pid => S.andamentos.filter(a=>a.processo_id===pid).sort((a,b)=>b.data.localeCompare(a.data))[0];
+const diasEntre = (a,b) => Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/86400000);
+function validarCNJ(n){
+  const d=(n||'').replace(/\D/g,''); if(d.length!==20) return false;
+  const nn=d.slice(0,7), dv=d.slice(7,9), ano=d.slice(9,13), jtr=d.slice(13,16), orig=d.slice(16,20);
+  const resto = BigInt(nn+ano+jtr+orig+'00') % 97n;
+  return String(98n - resto).padStart(2,'0')===dv;
+}
+function mascaraCNJ(v){
+  const d=v.replace(/\D/g,'').slice(0,20); if(d.length<20) return v;
+  return `${d.slice(0,7)}-${d.slice(7,9)}.${d.slice(9,13)}.${d.slice(13,14)}.${d.slice(14,16)}.${d.slice(16)}`;
+}
+function mascaraDoc(v){
+  const d=v.replace(/\D/g,'');
+  if(d.length===11) return `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6,9)}-${d.slice(9)}`;
+  if(d.length===14) return `${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-${d.slice(12)}`;
+  return v;
+}
+function mascaraTel(v){
+  const d=v.replace(/\D/g,'');
+  if(d.length===11) return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`;
+  if(d.length===10) return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`;
+  return v;
+}
+function dataExtenso(iso){ const [y,m,d]=iso.split('-').map(Number); return `${d} de ${MESES[m-1]} de ${y}`; }
+const pillStatus = st => `<span class="pill ${STATUS_COR[st]||'neu'}">${STATUS_PROC[st]||st}</span>`;
+function evStatus(e){
+  if(e.concluido) return {cls:'ok',t:'Concluído'};
+  const d=diasEntre(hoje(),e.data);
+  if(d<0) return {cls:'late',t:`Atrasado ${-d} dia(s)`};
+  if(d===0) return {cls:'late',t:'Hoje'};
+  if(d<=3) return {cls:'wait',t:`Em ${d} dia(s)`};
+  return {cls:'neu',t:`Em ${d} dias`};
+}
+window.copiar = (txt) => { try{ navigator.clipboard.writeText(txt); toast('Copiado: '+txt); }catch(e){} };
+
+/* =====================================================================
+   PAINEL
+   ===================================================================== */
+VIEWS.p_painel = () => {
+  const ativos = S.processos.filter(p=>!['arquivado','encerrado'].includes(p.status));
+  const pend = S.eventos.filter(e=>!e.concluido);
+  const atras = pend.filter(e=>e.data<hoje()).sort((a,b)=>a.data.localeCompare(b.data));
+  const prox = pend.filter(e=>e.data>=hoje() && diasEntre(hoje(),e.data)<=15).sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
+  const parados = ativos.map(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return {p, ref, dias:diasEntre(ref,hoje())}; }).filter(x=>x.dias>=90).sort((a,b)=>b.dias-a.dias);
+  const porStatus = Object.keys(STATUS_PROC).map(k=>[k,S.processos.filter(p=>p.status===k).length]).filter(x=>x[1]);
+  $('#view').innerHTML = `
+  <div class="grid g4">
+    <div class="card kpi"><div class="lbl">Clientes ativos</div><div class="val">${S.clientes.filter(c=>c.ativo!==false).length}</div></div>
+    <div class="card kpi"><div class="lbl">Processos ativos</div><div class="val">${ativos.length}</div><div class="sub">${S.processos.length} no total</div></div>
+    <div class="card kpi"><div class="lbl">Prazos atrasados</div><div class="val ${atras.length?'neg':''}">${atras.length}</div></div>
+    <div class="card kpi"><div class="lbl">Próximos 15 dias</div><div class="val">${prox.length}</div></div>
+  </div>
+  ${atras.length?`<div class="card" style="margin-top:14px;border-color:#f3c1c1"><h3 class="neg">Atrasados</h3>${atras.map(itemEvento).join('')}</div>`:''}
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Próximos 15 dias</h3>${prox.map(itemEvento).join('')||'<div class="empty">Nada agendado.</div>'}</div>
+    <div class="card"><h3>Processos sem andamento há 90 dias ou mais</h3>${parados.slice(0,12).map(x=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${x.p.id}')"><span class="grow"><b>${esc(x.p.acao||'Processo')}</b><br><span class="muted">${esc(x.p.numero||'')} · ${esc(nomeCli(x.p.cliente_id))}</span></span><span class="pill wait">${x.dias} dias</span></div>`).join('')||'<div class="empty">Nenhum processo parado.</div>'}</div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Processos por situação</h3>${porStatus.map(([k,n])=>`<div class="list-item" style="cursor:pointer" onclick="PF.status='${k}';S.view='p_processos';render()"><span class="grow">${STATUS_PROC[k]}</span><b>${n}</b></div>`).join('')||'<div class="empty">Nenhum processo cadastrado ainda.</div>'}</div>`;
+};
+function itemEvento(e){
+  const st=evStatus(e), p=byId(S.processos,e.processo_id);
+  return `<div class="list-item"><input type="checkbox" ${e.concluido?'checked':''} title="Concluído" onchange="concluirEvento('${e.id}',this.checked)">
+    <span class="grow" style="cursor:pointer" onclick="formEvento('${e.id}')"><b>${esc(e.titulo)}</b> <span class="pill neu">${TIPOS_EV[e.tipo]||e.tipo}</span><br>
+    <span class="muted">${fdata(e.data)}${e.hora?' às '+e.hora.slice(0,5):''}${p?' · '+esc(p.numero||p.acao||''):''}${(e.cliente_id||p?.cliente_id)?' · '+esc(nomeCli(e.cliente_id||p.cliente_id)):''}</span></span>
+    <span class="pill ${st.cls}">${st.t}</span></div>`;
+}
+
+/* =====================================================================
+   CLIENTES
+   ===================================================================== */
+VIEWS.p_clientes = () => {
+  $('#view').innerHTML = `<div class="filters">
+    <input id="cfB" data-fid="cfB" placeholder="Buscar por nome, CPF, telefone, cidade..." value="${esc(CF.busca)}" style="min-width:300px">
+    <select id="cfA"><option value="1">Ativos</option><option value="0">Inativos</option><option value="">Todos</option></select>
+    <span class="grow"></span><span class="muted" id="cfN"></span></div>
+  <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Cliente</th><th>CPF / CNPJ</th><th>Contato</th><th>Cidade</th><th class="num">Processos</th><th class="num">A receber</th></tr></thead><tbody id="cfBody"></tbody></table></div></div>`;
+  $('#cfA').value=CF.ativo;
+  const pintar=()=>{
+    const b=CF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,'');
+    let C=S.clientes.filter(c=> CF.ativo==='' || String(c.ativo!==false?1:0)===CF.ativo);
+    if(b) C=C.filter(c=>(c.nome+' '+(c.cidade||'')+' '+(c.email||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
+    $('#cfN').textContent=C.length+' cliente(s)';
+    $('#cfBody').innerHTML = C.map(c=>{ const aR=S.lanc.filter(l=>l.cliente_id===c.id&&l.tipo==='receita'&&!l.pago).reduce((s,l)=>s+Number(l.valor),0);
+      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}</td><td class="num">${procsDoCli(c.id).length||''}</td><td class="num">${aR?brl(aR):''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente.</td></tr>';
+  };
+  $('#cfB').oninput=()=>{ CF.busca=$('#cfB').value; pintar(); };
+  $('#cfA').onchange=()=>{ CF.ativo=$('#cfA').value; pintar(); };
+  pintar(); $('#cfB').focus();
+};
+window.abrirCliente = id => { S.cliAtual=id; S.view='p_cliente'; render(); window.scrollTo(0,0); };
+
+VIEWS.p_cliente = () => {
+  const c=byId(S.clientes,S.cliAtual); if(!c){ S.view='p_clientes'; return render(); }
+  const P=procsDoCli(c.id), L=S.lanc.filter(l=>l.cliente_id===c.id && l.tipo!=='transferencia');
+  const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  const E=S.eventos.filter(e=>!e.concluido && (e.cliente_id===c.id || P.some(p=>p.id===e.processo_id))).sort((a,b)=>a.data.localeCompare(b.data));
+  const K=S.contratos.filter(k=>k.cliente_id===c.id);
+  const campo=(r,v)=>v?`<div class="list-item"><span class="muted" style="width:150px">${r}</span><span class="grow">${esc(v)}</span></div>`:'';
+  $('#view').innerHTML = `
+  <div class="filters"><button class="btn" onclick="S.view='p_clientes';render()">‹ Clientes</button><span class="grow"></span>
+    <button class="btn" onclick="formCliente('${c.id}')">Editar cadastro</button>
+    <button class="btn" onclick="gerarPara('${c.id}')">Gerar documento</button>
+    <button class="btn" onclick="S.area='fin';lsSet('fbb_area','fin');S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${c.id}'});render()">Lançar honorário</button></div>
+  <div class="grid g2">
+    <div class="card"><h3>Cadastro</h3>
+      ${campo('CPF / CNPJ',c.documento)}${campo('RG',c.rg?(c.rg+(c.orgao_rg?' · '+c.orgao_rg:'')):'')}${campo('Nacionalidade',c.nacionalidade)}${campo('Estado civil',c.estado_civil)}${campo('Profissão',c.profissao)}
+      ${campo('Nascimento',fdata(c.nascimento))}${campo('Telefone',c.telefone)}${campo('E-mail',c.email)}${campo('Endereço',c.endereco)}${campo('Cidade',c.cidade)}${campo('Observações',c.obs)}
+      ${!c.cpf && !c.documento?'<p class="muted">Cadastro incompleto: preencha CPF, RG e endereço para gerar documentos.</p>':''}</div>
+    <div>
+      <div class="card"><h3>Processos (${P.length})</h3>${P.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><span class="grow"><b>${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(p.numero||'sem número')}${p.comarca?' · '+esc(p.comarca):''}</span></span>${pillStatus(p.status)}</div>`).join('')||'<div class="empty">Nenhum processo.</div>'}</div>
+      <div class="card" style="margin-top:14px"><h3>Financeiro do cliente</h3>
+        <div class="grid g3"><div class="kpi"><div class="lbl">Recebido</div><div class="val pos">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</div></div>
+        <div class="kpi"><div class="lbl">A receber</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='receita'&&!l.pago)))}</div></div>
+        <div class="kpi"><div class="lbl">Custas a reembolsar</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='despesa'&&l.reembolsavel&&!l.reembolsado)))}</div></div></div></div>
+      <div class="card" style="margin-top:14px"><h3>Agenda pendente</h3>${E.map(itemEvento).join('')||'<div class="empty">Nada pendente.</div>'}</div>
+      ${K.length?`<div class="card" style="margin-top:14px"><h3>Contratos gerados</h3>${K.map(k=>`<div class="list-item"><span class="grow">${esc(k.modelo||'Contrato')} <span class="muted">nº ${esc(k.numero||'')} · ${fdata(k.created_at.slice(0,10))}</span></span>${k.total?'<b>'+brl(k.total)+'</b>':''}</div>`).join('')}</div>`:''}
+    </div>
+  </div>`;
+};
+
+window.formCliente = (id, aoSalvar) => {
+  const c = id ? byId(S.clientes,id) : {tipo:'PF',nome:'',genero:'',nacionalidade:'brasileiro(a)',estado_civil:'',profissao:'',rg:'',orgao_rg:'PCMG',documento:'',nascimento:'',telefone:'',email:'',endereco:'',cidade:'',obs:'',ativo:true};
+  abrirModal(`<h3>${id?'Editar':'Novo'} cliente</h3>
+  <div class="fgrid">
+    <label class="f"><span>Tipo</span><select id="kTipo"><option value="PF">Pessoa física</option><option value="PJ">Pessoa jurídica</option></select></label>
+    <label class="f"><span>Gênero (para os documentos)</span><select id="kGen"><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option></select></label>
+    <label class="f s2"><span>Nome completo</span><input id="kNome" value="${esc(c.nome)}"></label>
+    <label class="f"><span id="kDocL">CPF</span><input id="kDoc" value="${esc(c.documento||'')}"></label>
+    <label class="f"><span>Nascimento</span><input id="kNasc" type="date" value="${c.nascimento||''}"></label>
+    <label class="f"><span>RG</span><input id="kRg" value="${esc(c.rg||'')}"></label>
+    <label class="f"><span>Órgão expedidor</span><input id="kOrg" value="${esc(c.orgao_rg||'')}" placeholder="PCMG"></label>
+    <label class="f"><span>Nacionalidade</span><input id="kNac" value="${esc(c.nacionalidade||'')}" list="dlNac"><datalist id="dlNac"><option value="brasileiro"><option value="brasileira"></datalist></label>
+    <label class="f"><span>Estado civil</span><input id="kEc" value="${esc(c.estado_civil||'')}" list="dlEc"><datalist id="dlEc">${ESTADOS_CIVIS.map(e=>`<option value="${e}">`).join('')}</datalist></label>
+    <label class="f s2"><span>Profissão</span><input id="kProf" value="${esc(c.profissao||'')}"></label>
+    <label class="f"><span>Telefone</span><input id="kTel" value="${esc(c.telefone||'')}"></label>
+    <label class="f"><span>E-mail</span><input id="kEmail" value="${esc(c.email||'')}"></label>
+    <label class="f s2"><span>Endereço completo (rua, nº, bairro, CEP, cidade/UF)</span><input id="kEnd" value="${esc(c.endereco||'')}"></label>
+    <label class="f"><span>Cidade</span><input id="kCid" value="${esc(c.cidade||'')}"></label>
+    <label class="chk" style="align-self:end"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
+    <label class="f s2"><span>Observações</span><textarea id="kObs" rows="2">${esc(c.obs||'')}</textarea></label>
+  </div>
+  <div class="err" id="kErr"></div>
+  <div class="modal-actions">${id?'<button class="btn danger" id="kDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="kOk">Salvar</button></div>`);
+  $('#kTipo').value=c.tipo||'PF'; $('#kGen').value=c.genero||'';
+  const ajusta=()=>{ $('#kDocL').textContent = $('#kTipo').value==='PJ'?'CNPJ':'CPF'; }; $('#kTipo').onchange=ajusta; ajusta();
+  $('#kGen').onchange=()=>{ const g=$('#kGen').value, n=$('#kNac'); if(/^brasileir/.test(n.value)||!n.value) n.value = g==='F'?'brasileira':g==='M'?'brasileiro':'brasileiro(a)'; };
+  $('#kDoc').onblur=()=>{ $('#kDoc').value=mascaraDoc($('#kDoc').value); };
+  $('#kTel').onblur=()=>{ $('#kTel').value=mascaraTel($('#kTel').value); };
+  $('#kOk').onclick = async () => {
+    const row={tipo:$('#kTipo').value,genero:$('#kGen').value||null,nome:$('#kNome').value.trim(),documento:mascaraDoc($('#kDoc').value.trim())||null,nascimento:$('#kNasc').value||null,rg:$('#kRg').value.trim()||null,orgao_rg:$('#kOrg').value.trim()||null,
+      nacionalidade:$('#kNac').value.trim()||null,estado_civil:$('#kEc').value.trim()||null,profissao:$('#kProf').value.trim()||null,telefone:mascaraTel($('#kTel').value.trim())||null,email:$('#kEmail').value.trim()||null,
+      endereco:$('#kEnd').value.trim()||null,cidade:$('#kCid').value.trim()||null,ativo:$('#kAtivo').checked,obs:$('#kObs').value.trim()||null};
+    if(!row.nome){ $('#kErr').textContent='Informe o nome.'; return; }
+    const docDig=(row.documento||'').replace(/\D/g,'');
+    if(docDig){ const dup=S.clientes.find(x=>x.id!==id && (x.documento||'').replace(/\D/g,'')===docDig); if(dup){ $('#kErr').textContent='Já existe cliente com este CPF/CNPJ: '+dup.nome; return; } }
+    let novo;
+    if(id){ await q(sb.from('clientes').update(row).eq('id',id)); Object.assign(c,row); novo=c; }
+    else { const d=await q(sb.from('clientes').insert(row).select()); S.clientes.push(d[0]); novo=d[0]; }
+    S.clientes.sort((a,b)=>a.nome.localeCompare(b.nome));
+    fecharModal(); toast('Cliente salvo.');
+    if(aoSalvar) aoSalvar(novo); else render();
+  };
+  if(id) $('#kDel').onclick=()=>confirmar('Excluir este cliente? Os processos dele também serão excluídos. Os lançamentos financeiros continuam, sem o vínculo. Se ele apenas encerrou o atendimento, prefira desmarcar "Cliente ativo".', async()=>{
+    await q(sb.from('clientes').delete().eq('id',id));
+    S.clientes=S.clientes.filter(x=>x.id!==id); const pids=S.processos.filter(p=>p.cliente_id===id).map(p=>p.id);
+    S.processos=S.processos.filter(p=>p.cliente_id!==id); S.andamentos=S.andamentos.filter(a=>!pids.includes(a.processo_id));
+    S.lanc.forEach(l=>{ if(l.cliente_id===id){l.cliente_id=null;l.processo_id=null;} });
+    S.view='p_clientes'; render(); });
+};
+
+/* =====================================================================
+   PROCESSOS
+   ===================================================================== */
+VIEWS.p_processos = () => {
+  const comarcas=[...new Set(S.processos.map(p=>p.comarca).filter(Boolean))].sort();
+  const etiquetas=[...new Set(S.processos.flatMap(p=>p.etiquetas||[]))].sort();
+  $('#view').innerHTML = `<div class="filters">
+    <input id="pfB" placeholder="Buscar nº, ação, cliente, parte contrária..." value="${esc(PF.busca)}" style="min-width:280px">
+    <select id="pfS"><option value="ativos">Ativos</option><option value="">Todas as situações</option>${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+    <select id="pfC"><option value="">Todas as comarcas</option>${comarcas.map(c=>`<option>${esc(c)}</option>`).join('')}</select>
+    <select id="pfSi"><option value="">Todos os sistemas</option>${SISTEMAS.map(c=>`<option>${c}</option>`).join('')}</select>
+    ${etiquetas.length?`<select id="pfE"><option value="">Todas as etiquetas</option>${etiquetas.map(c=>`<option>${esc(c)}</option>`).join('')}</select>`:''}
+    <span class="grow"></span><span class="muted" id="pfN"></span></div>
+  <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Processo</th><th>Cliente</th><th>Comarca / juízo</th><th>Sistema</th><th>Último andamento</th><th>Situação</th></tr></thead><tbody id="pfBody"></tbody></table></div></div>`;
+  $('#pfS').value=PF.status; $('#pfC').value=PF.comarca; $('#pfSi').value=PF.sistema; if($('#pfE')) $('#pfE').value=PF.etiqueta;
+  const pintar=()=>{
+    const b=PF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,'');
+    let P=S.processos.slice();
+    if(PF.status==='ativos') P=P.filter(p=>!['arquivado','encerrado'].includes(p.status)); else if(PF.status) P=P.filter(p=>p.status===PF.status);
+    if(PF.comarca) P=P.filter(p=>p.comarca===PF.comarca);
+    if(PF.sistema) P=P.filter(p=>p.sistema===PF.sistema);
+    if(PF.etiqueta) P=P.filter(p=>(p.etiquetas||[]).includes(PF.etiqueta));
+    if(b) P=P.filter(p=>((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')).toLowerCase().includes(b) || (bd.length>=4 && (p.numero||'').replace(/\D/g,'').includes(bd)));
+    P.sort((a,b)=>(b.distribuicao||b.created_at).localeCompare(a.distribuicao||a.created_at));
+    $('#pfN').textContent=P.length+' processo(s)';
+    $('#pfBody').innerHTML = P.map(p=>{ const u=ultimoAnd(p.id); const inval=p.numero&&!validarCNJ(p.numero);
+      return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td><b>${esc(p.numero||'sem número')}</b>${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>` <span class="pill neu">${esc(e)}</span>`).join('')}</td>
+      <td>${esc(nomeCli(p.cliente_id))}</td><td>${esc(p.comarca||'')}${p.vara?'<br><span class="muted">'+esc(p.vara)+'</span>':''}</td><td>${esc(p.sistema||'')}</td>
+      <td>${u?fdata(u.data)+'<br><span class="muted">'+esc(u.descricao.slice(0,50))+'</span>':'<span class="muted">—</span>'}</td><td>${pillStatus(p.status)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum processo.</td></tr>';
+  };
+  $('#pfB').oninput=()=>{ PF.busca=$('#pfB').value; pintar(); };
+  $('#pfS').onchange=()=>{ PF.status=$('#pfS').value; pintar(); };
+  $('#pfC').onchange=()=>{ PF.comarca=$('#pfC').value; pintar(); };
+  $('#pfSi').onchange=()=>{ PF.sistema=$('#pfSi').value; pintar(); };
+  if($('#pfE')) $('#pfE').onchange=()=>{ PF.etiqueta=$('#pfE').value; pintar(); };
+  pintar();
+};
+window.abrirProcesso = id => { S.procAtual=id; S.procAba='dados'; S.view='p_processo'; render(); window.scrollTo(0,0); };
+
+VIEWS.p_processo = () => {
+  const p=byId(S.processos,S.procAtual); if(!p){ S.view='p_processos'; return render(); }
+  const c=byId(S.clientes,p.cliente_id);
+  const A=S.andamentos.filter(a=>a.processo_id===p.id).sort((a,b)=>b.data.localeCompare(a.data)||b.created_at.localeCompare(a.created_at));
+  const E=S.eventos.filter(e=>e.processo_id===p.id).sort((a,b)=>a.concluido-b.concluido || a.data.localeCompare(b.data));
+  const L=S.lanc.filter(l=>l.processo_id===p.id);
+  const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  const inval=p.numero&&!validarCNJ(p.numero);
+  const campo=(r,v)=>v?`<div class="list-item"><span class="muted" style="width:150px">${r}</span><span class="grow">${v}</span></div>`:'';
+  const abas={dados:'Dados', andamentos:`Andamentos (${A.length})`, agenda:`Agenda (${E.filter(e=>!e.concluido).length})`, financeiro:'Financeiro'};
+  let corpo='';
+  if(S.procAba==='dados') corpo = `<div class="card">
+      ${campo('Número', p.numero?`<b>${esc(p.numero)}</b> <button class="btn sm" onclick="copiar('${esc(p.numero)}')">Copiar</button>${inval?' <span class="pill late">dígito verificador não confere</span>':''}`:'<span class="muted">sem número (aguardando distribuição)</span>')}
+      ${campo('Cliente', c?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.id}')">${esc(c.nome)}</a>`:'')}
+      ${campo('Polo do cliente', esc(p.polo||''))}${campo('Parte contrária', esc(p.parte_contraria||''))}
+      ${campo('Ação / classe', esc(p.acao||''))}${campo('Sistema', esc(p.sistema||'') + (LINK_SISTEMA[p.sistema]?` <a class="btn sm" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}">Abrir ${esc(p.sistema)}</a>`:''))}
+      ${campo('Tribunal', esc(p.tribunal||''))}${campo('Comarca', esc(p.comarca||''))}${campo('Juízo / vara', esc(p.vara||''))}
+      ${campo('Distribuição', fdata(p.distribuicao))}${campo('Valor da causa', p.valor_causa?brl(p.valor_causa):'')}
+      ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Etiquetas', (p.etiquetas||[]).map(e=>`<span class="pill neu">${esc(e)}</span>`).join(' '))}
+      ${campo('Observações', esc(p.obs||p.descricao||'').replace(/\n/g,'<br>'))}</div>`;
+  if(S.procAba==='andamentos') corpo = `<div class="card">
+      <div class="row" style="margin-bottom:8px"><span class="grow muted">Linha do tempo do processo. Registre aqui decisões, intimações, petições e anotações.</span><button class="btn sm pri" onclick="formAndamento('${p.id}')">+ Andamento</button></div>
+      ${A.map(a=>`<div class="list-item" style="align-items:flex-start"><span style="width:90px" class="muted">${fdata(a.data)}</span><span class="grow"><span class="pill neu">${TIPOS_AND[a.tipo]||a.tipo}</span><br>${esc(a.descricao).replace(/\n/g,'<br>')}</span><button class="btn sm" onclick="formAndamento('${p.id}','${a.id}')">Editar</button></div>`).join('')||'<div class="empty">Nenhum andamento registrado.</div>'}</div>`;
+  if(S.procAba==='agenda') corpo = `<div class="card"><div class="row" style="margin-bottom:8px"><span class="grow"></span><button class="btn sm pri" onclick="formEvento(null,{processo_id:'${p.id}'})">+ Prazo / compromisso</button></div>${E.map(itemEvento).join('')||'<div class="empty">Nada na agenda deste processo.</div>'}</div>`;
+  if(S.procAba==='financeiro') corpo = `<div class="card"><div class="grid g3" style="margin-bottom:12px">
+      <div class="kpi"><div class="lbl">Honorários recebidos</div><div class="val pos">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</div></div>
+      <div class="kpi"><div class="lbl">A receber</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='receita'&&!l.pago)))}</div></div>
+      <div class="kpi"><div class="lbl">Custas e despesas</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='despesa')))}</div></div></div>
+      ${L.length?tabelaLanc(L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data))):'<div class="empty">Nenhum lançamento vinculado a este processo.</div>'}
+      <div class="row" style="margin-top:10px"><span class="grow"></span><button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Honorário</button> <button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'despesa',reembolsavel:true,cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Custa</button></div></div>`;
+  $('#view').innerHTML = `
+  <div class="filters"><button class="btn" onclick="S.view='p_processos';render()">‹ Processos</button><span class="grow"></span>
+    <button class="btn" onclick="formProcesso('${p.id}')">Editar</button>
+    <button class="btn" onclick="gerarPara('${p.cliente_id||''}','${p.id}')">Gerar documento</button>
+    <button class="btn" onclick="formEvento(null,{processo_id:'${p.id}'})">+ Prazo</button></div>
+  <div class="card" style="margin-bottom:14px"><div class="row"><span class="grow"><span class="muted">${esc(p.numero||'sem número')}</span><br><b style="font-size:17px">${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(c?.nome||'')}${p.parte_contraria?' x '+esc(p.parte_contraria):''}</span></span>${pillStatus(p.status)}</div></div>
+  <div class="seg" style="margin-bottom:14px">${Object.entries(abas).map(([k,v])=>`<button class="${S.procAba===k?'on':''}" onclick="S.procAba='${k}';VIEWS.p_processo()">${v}</button>`).join('')}</div>
+  ${corpo}`;
+};
+
+window.formProcesso = (id, pre={}) => {
+  const p = id ? byId(S.processos,id) : Object.assign({numero:'',cliente_id:'',acao:'',sistema:'eproc',tribunal:'TJMG',comarca:'',vara:'',parte_contraria:'',polo:'',status:'andamento',distribuicao:'',valor_causa:'',etiquetas:[],segredo:false,obs:''}, pre);
+  const comarcas=[...new Set(S.processos.map(x=>x.comarca).filter(Boolean).concat(['Montes Claros','Diamantina','Turmalina']))].sort();
+  const varas=[...new Set(S.processos.map(x=>x.vara).filter(Boolean))].sort();
+  abrirModal(`<h3>${id?'Editar':'Novo'} processo</h3>
+  <div class="fgrid">
+    <label class="f s2"><span>Cliente</span><div class="row"><select id="xCli" class="grow" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><option value="">—</option>${S.clientes.filter(c=>c.ativo!==false||c.id===p.cliente_id).map(c=>`<option value="${c.id}" ${c.id===p.cliente_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select><button class="btn sm" id="xNovoCli" type="button">Novo</button></div></label>
+    <label class="f"><span>Número (CNJ)</span><input id="xNum" value="${esc(p.numero||'')}" placeholder="0000000-00.0000.0.00.0000"></label>
+    <label class="f"><span>Situação</span><select id="xSt">${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}" ${p.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
+    <label class="f s2"><span>Ação / classe</span><input id="xAcao" value="${esc(p.acao||p.descricao||'')}" placeholder="Ex.: Ação de alimentos"></label>
+    <label class="f"><span>Polo do cliente</span><input id="xPolo" value="${esc(p.polo||'')}" list="dlPolo"><datalist id="dlPolo">${POLOS.map(x=>`<option value="${x}">`).join('')}</datalist></label>
+    <label class="f"><span>Parte contrária</span><input id="xParte" value="${esc(p.parte_contraria||'')}"></label>
+    <label class="f"><span>Sistema</span><select id="xSis">${SISTEMAS.map(x=>`<option ${p.sistema===x?'selected':''}>${x}</option>`).join('')}</select></label>
+    <label class="f"><span>Tribunal</span><input id="xTrib" value="${esc(p.tribunal||'')}" list="dlTrib"><datalist id="dlTrib"><option value="TJMG"><option value="TRT3"><option value="TRF6"><option value="STJ"><option value="TJPA"><option value="TJSC"></datalist></label>
+    <label class="f"><span>Comarca</span><input id="xCom" value="${esc(p.comarca||'')}" list="dlCom"><datalist id="dlCom">${comarcas.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
+    <label class="f"><span>Juízo / vara</span><input id="xVara" value="${esc(p.vara||'')}" list="dlVara"><datalist id="dlVara">${varas.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
+    <label class="f"><span>Distribuição</span><input id="xDist" type="date" value="${p.distribuicao||''}"></label>
+    <label class="f"><span>Valor da causa</span><input id="xVal" type="number" step="0.01" value="${p.valor_causa??''}"></label>
+    <label class="f s2"><span>Etiquetas (separe por vírgula)</span><input id="xEtq" value="${esc((p.etiquetas||[]).join(', '))}" placeholder="Ex.: urgente, família, liminar"></label>
+    <label class="chk s2"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
+    <label class="f s2"><span>Observações</span><textarea id="xObs" rows="3">${esc(p.obs||'')}</textarea></label>
+  </div><div class="err" id="xErr"></div>
+  <div class="modal-actions">${id?'<button class="btn danger" id="xDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="xOk">Salvar</button></div>`);
+  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:$('#xEtq').value.split(',').map(s=>s.trim()).filter(Boolean),segredo:$('#xSeg').checked,obs:$('#xObs').value,status:$('#xSt').value});
+  $('#xNovoCli').onclick=()=>{ const st=estado(); formCliente(null, novo=>formProcesso(id, Object.assign(st,{cliente_id:novo.id}))); };
+  $('#xNum').onblur=()=>{ const v=mascaraCNJ($('#xNum').value.trim()); $('#xNum').value=v; $('#xErr').textContent = v && !validarCNJ(v) ? 'Atenção: o dígito verificador deste número não confere. Confira antes de salvar.' : ''; };
+  $('#xOk').onclick = async () => {
+    const st=estado();
+    const row={numero:mascaraCNJ(st.numero.trim())||null,cliente_id:st.cliente_id||null,acao:st.acao.trim()||null,descricao:st.acao.trim()||null,polo:st.polo.trim()||null,parte_contraria:st.parte_contraria.trim()||null,sistema:st.sistema,tribunal:st.tribunal.trim()||null,comarca:st.comarca.trim()||null,vara:st.vara.trim()||null,distribuicao:st.distribuicao||null,valor_causa:st.valor_causa===''?null:Number(st.valor_causa),etiquetas:st.etiquetas,segredo:st.segredo,obs:st.obs.trim()||null,status:st.status,updated_at:new Date().toISOString()};
+    if(!row.cliente_id){ $('#xErr').textContent='Escolha o cliente.'; return; }
+    if(!row.acao){ $('#xErr').textContent='Informe a ação / classe.'; return; }
+    if(row.numero){ const dup=S.processos.find(x=>x.id!==id && (x.numero||'').replace(/\D/g,'')===row.numero.replace(/\D/g,'')); if(dup){ $('#xErr').textContent='Este número já está cadastrado ('+nomeCli(dup.cliente_id)+').'; return; } }
+    let pid=id;
+    if(id){ await q(sb.from('processos').update(row).eq('id',id)); Object.assign(p,row); }
+    else { const d=await q(sb.from('processos').insert(row).select()); S.processos.push(d[0]); pid=d[0].id; }
+    fecharModal(); toast('Processo salvo.'); abrirProcesso(pid);
+  };
+  if(id) $('#xDel').onclick=()=>confirmar('Excluir este processo e todos os andamentos dele? A agenda e os lançamentos financeiros continuam, sem o vínculo.',async()=>{
+    await q(sb.from('processos').delete().eq('id',id));
+    S.processos=S.processos.filter(x=>x.id!==id); S.andamentos=S.andamentos.filter(a=>a.processo_id!==id);
+    S.eventos.forEach(e=>{ if(e.processo_id===id) e.processo_id=null; }); S.lanc.forEach(l=>{ if(l.processo_id===id) l.processo_id=null; });
+    S.view='p_processos'; render(); });
+};
+
+window.formAndamento = (pid, id) => {
+  const a = id ? byId(S.andamentos,id) : {data:hoje(),tipo:'anotacao',descricao:''};
+  abrirModal(`<h3>${id?'Editar':'Novo'} andamento</h3>
+  <div class="fgrid"><label class="f"><span>Data</span><input id="aData" type="date" value="${a.data}"></label>
+  <label class="f"><span>Tipo</span><select id="aTipo">${Object.entries(TIPOS_AND).map(([k,v])=>`<option value="${k}" ${a.tipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
+  <label class="f s2"><span>Descrição</span><textarea id="aDesc" rows="5">${esc(a.descricao)}</textarea></label></div>
+  ${!id?`<label class="chk"><input type="checkbox" id="aPrazo"> Criar prazo na agenda a partir deste andamento</label>`:''}
+  <div class="modal-actions">${id?'<button class="btn danger" id="aDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="aOk">Salvar</button></div>`);
+  $('#aOk').onclick = async () => {
+    const row={processo_id:pid,data:$('#aData').value,tipo:$('#aTipo').value,descricao:$('#aDesc').value.trim()};
+    if(!row.descricao||!dataValida(row.data)){ toast('Preencha data e descrição.'); return; }
+    if(id){ await q(sb.from('andamentos').update(row).eq('id',id)); Object.assign(a,row); }
+    else { const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); }
+    const p=byId(S.processos,pid); if(p){ p.updated_at=new Date().toISOString(); sb.from('processos').update({updated_at:p.updated_at}).eq('id',pid).then(()=>{}); }
+    const criarPrazo = !id && $('#aPrazo')?.checked;
+    fecharModal(); toast('Andamento salvo.');
+    if(criarPrazo) formEvento(null,{processo_id:pid,tipo:'prazo',titulo:'',descricao:row.descricao}); else { S.procAba='andamentos'; render(); }
+  };
+  if(id) $('#aDel').onclick=()=>confirmar('Excluir este andamento?',async()=>{ await q(sb.from('andamentos').delete().eq('id',id)); S.andamentos=S.andamentos.filter(x=>x.id!==id); render(); });
+};
+
+/* =====================================================================
+   AGENDA
+   ===================================================================== */
+VIEWS.p_agenda = () => {
+  let E=S.eventos.slice(); if(AG.tipo) E=E.filter(e=>e.tipo===AG.tipo);
+  const pend=E.filter(e=>!e.concluido).sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
+  const h=hoje();
+  const grupos=[['Atrasados',pend.filter(e=>e.data<h),'late'],['Hoje',pend.filter(e=>e.data===h),''],['Próximos 7 dias',pend.filter(e=>e.data>h&&diasEntre(h,e.data)<=7),''],['Mais adiante',pend.filter(e=>diasEntre(h,e.data)>7),'']];
+  const conc=E.filter(e=>e.concluido).sort((a,b)=>b.data.localeCompare(a.data));
+  $('#view').innerHTML = `<div class="filters">
+    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()">${v}</button>`).join('')}</div>
+    <span class="grow"></span><label class="chk" style="margin:0"><input type="checkbox" ${AG.concluidos?'checked':''} onchange="AG.concluidos=this.checked;VIEWS.p_agenda()"> Mostrar concluídos</label></div>
+  ${grupos.map(([t,arr,cls])=>arr.length?`<div class="card" style="margin-bottom:14px;${cls?'border-color:#f3c1c1':''}"><h3 class="${cls?'neg':''}">${t} (${arr.length})</h3>${arr.map(itemEvento).join('')}</div>`:'').join('') || '<div class="card empty">Nenhum compromisso pendente.</div>'}
+  ${AG.concluidos?`<div class="card"><h3>Concluídos (${conc.length})</h3>${conc.slice(0,200).map(itemEvento).join('')||'<div class="empty">Nenhum.</div>'}</div>`:''}`;
+};
+window.concluirEvento = async (id, ok) => {
+  const e=byId(S.eventos,id); const upd={concluido:ok, concluido_em: ok?new Date().toISOString():null};
+  await q(sb.from('eventos').update(upd).eq('id',id)); Object.assign(e,upd); toast(ok?'Concluído.':'Reaberto.'); render();
+};
+function somarDiasUteis(iso, n){
+  let d=new Date(iso+'T12:00'), c=0;
+  while(c<n){ d.setDate(d.getDate()+1); const w=d.getDay(); if(w!==0&&w!==6) c++; }
+  return d.toISOString().slice(0,10);
+}
+window.formEvento = (id, pre={}) => {
+  const e = id ? byId(S.eventos,id) : Object.assign({tipo:'prazo',titulo:'',data:hoje(),hora:'',local:'',descricao:'',processo_id:'',cliente_id:''}, pre);
+  const procs = S.processos.filter(p=>!['arquivado','encerrado'].includes(p.status)||p.id===e.processo_id).sort((a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)));
+  abrirModal(`<h3>${id?'Editar':'Novo'} compromisso</h3>
+  <div class="fgrid">
+    <label class="f"><span>Tipo</span><select id="eTipo">${Object.entries(TIPOS_EV).map(([k,v])=>`<option value="${k}" ${e.tipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
+    <label class="f"><span>Processo</span><select id="eProc"><option value="">— nenhum —</option>${procs.map(p=>`<option value="${p.id}" ${p.id===e.processo_id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.acao||p.numero||'')}</option>`).join('')}</select></label>
+    <label class="f s2"><span>Título</span><input id="eTit" value="${esc(e.titulo)}" placeholder="Ex.: Apresentar contrarrazões"></label>
+    <label class="f"><span>Data</span><input id="eData" type="date" value="${e.data}"></label>
+    <label class="f"><span>Hora</span><input id="eHora" type="time" value="${(e.hora||'').slice(0,5)}"></label>
+    ${!id?`<div class="s2 muted" style="margin:-4px 0 10px;font-size:12.5px">Calcular prazo: <input id="eDU" type="number" min="1" style="width:60px;padding:4px 6px;border:1px solid var(--line);border-radius:6px"> dias úteis a partir de <input id="eBase" type="date" value="${hoje()}" style="padding:4px 6px;border:1px solid var(--line);border-radius:6px"> <button class="btn sm" type="button" id="eCalc">Calcular</button> <span id="eCalcR"></span><br>Conta só sábados e domingos; confira feriados e suspensões do tribunal.</div>`:''}
+    <label class="f s2"><span>Local / link</span><input id="eLoc" value="${esc(e.local||'')}"></label>
+    <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3">${esc(e.descricao||'')}</textarea></label>
+  </div><div class="err" id="eErr"></div>
+  <div class="modal-actions">${id?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="eOk">Salvar</button></div>`);
+  if(!id) $('#eCalc').onclick=()=>{ const n=Number($('#eDU').value); if(!(n>0)) return; const r=somarDiasUteis($('#eBase').value,n); $('#eData').value=r; $('#eCalcR').textContent='→ '+fdata(r); };
+  $('#eOk').onclick = async () => {
+    const pid=$('#eProc').value||null, pr=byId(S.processos,pid);
+    const row={tipo:$('#eTipo').value,titulo:$('#eTit').value.trim(),data:$('#eData').value,hora:$('#eHora').value||null,local:$('#eLoc').value.trim()||null,descricao:$('#eDesc').value.trim()||null,processo_id:pid,cliente_id:pr?.cliente_id||e.cliente_id||null};
+    if(!row.titulo){ $('#eErr').textContent='Informe o título.'; return; }
+    if(!dataValida(row.data)){ $('#eErr').textContent='Data inválida.'; return; }
+    if(id){ await q(sb.from('eventos').update(row).eq('id',id)); Object.assign(e,row); }
+    else { const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); }
+    fecharModal(); toast('Salvo na agenda.'); render();
+  };
+  if(id) $('#eDel').onclick=()=>confirmar('Excluir este compromisso?',async()=>{ await q(sb.from('eventos').delete().eq('id',id)); S.eventos=S.eventos.filter(x=>x.id!==id); render(); });
+};
+
+/* =====================================================================
+   DOCUMENTOS
+   ===================================================================== */
+const modeloCache = {};
+async function baixarModelo(m){
+  if(modeloCache[m.id]) return modeloCache[m.id];
+  const { data, error } = await sb.storage.from('modelos').download(m.arquivo);
+  if(error){ toast('Erro ao baixar modelo: '+error.message); throw error; }
+  const buf = await data.arrayBuffer(); modeloCache[m.id]=buf; return buf;
+}
+function tagsDoModelo(buf){
+  const zip=new PizZip(buf); const tags=new Set();
+  Object.keys(zip.files).filter(n=>/^word\/(document|header\d*|footer\d*)\.xml$/.test(n)).forEach(n=>{
+    const txt=zip.file(n).asText().replace(/<[^>]+>/g,'');
+    (txt.match(/\{[#\/]?[a-z_0-9]+\}/g)||[]).forEach(t=>tags.add(t.replace(/[{}#\/]/g,'')));
+  });
+  return tags;
+}
+const TAGS_CLIENTE = ['nome','nacionalidade','estado_civil','profissao','rg','orgao_rg','cpf','endereco'];
+const TAG_ROTULO = {comarca:'Comarca',objeto:'Objeto (ação / serviço)',instancias:'Instâncias',percentual_exito:'Percentual de êxito',entrada:'Entrada',venc_entrada:'Vencimento da entrada',n_parcelas:'Nº de parcelas',valor_parcela:'Valor de cada parcela',venc_parcela1:'Vencimento da 1ª parcela',forma_pagamento:'Forma de pagamento',desconto:'Desconto condicional',numero_contrato:'Nº do contrato',cidade:'Cidade',numero_processo:'Nº do processo',vara:'Juízo / vara',parte_contraria:'Parte contrária'};
+
+function proximoNumeroContrato(nome){
+  const d=new Date(), mm=String(d.getMonth()+1).padStart(2,'0'), yy=d.getFullYear();
+  const seq=S.contratos.length+1;
+  return `${mm}${yy}${(nome||'X').trim()[0].toUpperCase()}${String(seq).padStart(3,'0')}`;
+}
+window.gerarPara = (cliId, procId) => { S.docPre={cliente_id:cliId||'', processo_id:procId||''}; S.area='proc'; S.view='p_documentos'; render(); };
+
+VIEWS.p_documentos = () => {
+  const pre=S.docPre||{}; S.docPre=null;
+  if(!S.modelos.length){ $('#view').innerHTML='<div class="card empty">Nenhum modelo cadastrado ainda. Envie seus modelos .docx em "Modelos".</div>'; return; }
+  const cats={cliente:'Procuração e declarações', contrato:'Contratos'};
+  $('#view').innerHTML = `<div class="grid g2" style="align-items:start">
+  <div class="card"><h3>1. Cliente e processo</h3>
+    <label class="f"><span>Cliente</span><input id="dCliB" list="dlCli" placeholder="Digite para buscar o cliente" autocomplete="off"><datalist id="dlCli">${S.clientes.filter(c=>c.ativo!==false).map(c=>`<option value="${esc(c.nome)}">`).join('')}</datalist></label>
+    <div id="dCliInfo" class="muted" style="font-size:12.5px;margin:-4px 0 10px"></div>
+    <label class="f"><span>Processo (opcional)</span><select id="dProc"><option value="">—</option></select></label>
+    <div class="fgrid"><label class="f"><span>Cidade</span><input id="dCid" value="Diamantina" list="dlCid"><datalist id="dlCid"><option value="Diamantina"><option value="Montes Claros"><option value="Turmalina"></datalist></label>
+    <label class="f"><span>Data do documento</span><input id="dData" type="date" value="${hoje()}"></label></div>
+    <h3 style="margin-top:8px">2. Documentos</h3>
+    ${Object.entries(cats).map(([k,t])=>{ const M=S.modelos.filter(m=>m.categoria===k); return M.length?`<div class="muted" style="font-size:12px;text-transform:uppercase;margin:8px 0 4px">${t}</div>`+M.map(m=>`<label class="chk"><input type="${k==='contrato'?'radio':'checkbox'}" name="${k==='contrato'?'dCtr':'dDoc'}" value="${m.id}"> ${esc(m.nome)}</label>`).join(''):''; }).join('')}
+    ${S.modelos.some(m=>m.categoria==='contrato')?`<label class="chk"><input type="radio" name="dCtr" value="" checked> Nenhum contrato</label>`:''}
+  </div>
+  <div class="card" id="dCtrBox"><h3>3. Dados do contrato</h3><div class="muted">Escolha um contrato à esquerda para preencher valores e condições.</div></div>
+  </div>
+  <div class="card" style="margin-top:14px"><div class="row"><span class="grow" id="dResumo" class="muted"></span>
+    <label class="chk" style="margin:0 12px 0 0" id="dLancW"><input type="checkbox" id="dLanc" checked> Lançar honorários do contrato no financeiro</label>
+    <button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div><div class="err" id="dErr"></div></div>`;
+  let cli=null;
+  const setCli=c=>{ cli=c; const info=$('#dCliInfo');
+    if(!c){ info.textContent=''; $('#dProc').innerHTML='<option value="">—</option>'; return; }
+    const falt=[['documento','CPF'],['rg','RG'],['endereco','endereço'],['estado_civil','estado civil'],['profissao','profissão'],['nacionalidade','nacionalidade']].filter(([k])=>!c[k]).map(x=>x[1]);
+    info.innerHTML = falt.length?`<span class="neg">Faltam no cadastro: ${falt.join(', ')}.</span> <a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}',()=>{S.docPre={cliente_id:'${c.id}',processo_id:$('#dProc').value};render()})">Completar</a>`:'Cadastro completo.';
+    const P=procsDoCli(c.id); $('#dProc').innerHTML='<option value="">—</option>'+P.map(p=>`<option value="${p.id}">${esc(p.acao||'')} ${esc(p.numero||'')}</option>`).join('');
+    if(P.length===1) $('#dProc').value=P[0].id; montaCtr(); };
+  $('#dCliB').oninput=()=>{ const c=S.clientes.find(x=>x.nome===$('#dCliB').value); if(c||!$('#dCliB').value) setCli(c||null); };
+  if(pre.cliente_id){ const c=byId(S.clientes,pre.cliente_id); if(c){ $('#dCliB').value=c.nome; setCli(c); if(pre.processo_id) $('#dProc').value=pre.processo_id; } }
+  $('#dProc').onchange=()=>montaCtr();
+  document.querySelectorAll('input[name=dCtr]').forEach(r=>r.onchange=()=>montaCtr());
+  let ctrTags=new Set();
+  async function montaCtr(){
+    const mid=document.querySelector('input[name=dCtr]:checked')?.value; const box=$('#dCtrBox');
+    $('#dLancW').classList.toggle('hidden',!mid);
+    if(!mid){ box.innerHTML='<h3>3. Dados do contrato</h3><div class="muted">Escolha um contrato à esquerda para preencher valores e condições.</div>'; ctrTags=new Set(); return; }
+    const m=byId(S.modelos,mid); box.innerHTML='<h3>3. Dados do contrato</h3><div class="muted">Carregando modelo...</div>';
+    ctrTags=tagsDoModelo(await baixarModelo(m));
+    const p=byId(S.processos,$('#dProc').value);
+    const has=t=>ctrTags.has(t);
+    let h='<h3>3. Dados do contrato</h3><div class="fgrid">';
+    if(has('numero_contrato')) h+=`<label class="f"><span>Nº do contrato</span><input id="c_numero_contrato" value="${proximoNumeroContrato(cli?.nome)}"></label>`;
+    if(has('comarca')) h+=`<label class="f"><span>Comarca</span><input id="c_comarca" value="${esc(p?.comarca?(p.comarca+'/MG'):'')}" placeholder="Ex.: Montes Claros/MG"></label>`;
+    if(has('objeto')) h+=`<label class="f s2"><span>Objeto (ação / serviço)</span><input id="c_objeto" value="${esc(p?.acao?p.acao.toLowerCase():'')}"></label>`;
+    if(has('instancias')) h+=`<label class="f"><span>Instâncias</span><select id="c_instancias"><option>primeira</option><option>primeira e segunda</option><option>primeira, segunda e terceira</option><option>segunda</option><option>terceira</option></select></label>`;
+    if(has('percentual_exito')) h+=`<label class="f"><span>Percentual de êxito</span><input id="c_percentual_exito" placeholder="Ex.: 20% (vinte por cento)"></label>`;
+    h+='</div>';
+    if(has('itens')){
+      h+=`<div class="muted" style="font-size:12px;text-transform:uppercase;margin:6px 0">Honorários pró-labore</div><table id="cItens"><thead><tr><th>Descrição</th><th>Fundamentação</th><th class="num" style="width:120px">Valor</th><th></th></tr></thead><tbody></tbody></table>
+      <button class="btn sm" type="button" id="cAddItem" style="margin:8px 0">+ Item</button>
+      <div class="fgrid"><label class="f"><span>Desconto condicional (R$)</span><input id="c_desconto" type="number" step="0.01" value="0"></label><div class="kpi" style="align-self:end;margin-bottom:10px"><div class="lbl">Total</div><div class="val" id="cTot">R$ 0,00</div></div>
+      <label class="f"><span>Entrada (R$)</span><input id="c_entrada" type="number" step="0.01" value="0"></label><label class="f"><span>Vencimento da entrada</span><input id="c_venc_entrada" type="date" value="${hoje()}"></label>
+      <label class="f"><span>Nº de parcelas</span><input id="c_n_parcelas" type="number" min="0" value="0"></label><label class="f"><span>Valor de cada parcela</span><input id="c_valor_parcela" type="number" step="0.01" readonly style="background:#f4f5f7"></label>
+      <label class="f"><span>Vencimento da 1ª parcela</span><input id="c_venc_parcela1" type="date" value="${addMeses(hoje(),1)}"></label>
+      <label class="f"><span>Forma de pagamento</span><input id="c_forma_pagamento" list="dlForma" value="Pix"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label></div>`;
+    }
+    const outras=[...ctrTags].filter(t=>!TAGS_CLIENTE.includes(t) && !['data_extenso','cidade','itens','n','descricao','fundamentacao','valor','subtotal','total','numero_contrato','comarca','objeto','instancias','percentual_exito','desconto','entrada','venc_entrada','n_parcelas','valor_parcela','venc_parcela1','forma_pagamento','numero_processo','vara','parte_contraria'].includes(t));
+    if(outras.length) h+='<div class="fgrid">'+outras.map(t=>`<label class="f"><span>${esc(TAG_ROTULO[t]||t)}</span><input id="c_${t}"></label>`).join('')+'</div>';
+    box.innerHTML=h;
+    if(has('itens')){
+      const addItem=(d='',f='',v='')=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td><input value="${esc(d)}" style="width:100%;padding:5px;border:1px solid var(--line);border-radius:5px"></td><td><input value="${esc(f)}" placeholder="Tabela OAB/MG, item" style="width:100%;padding:5px;border:1px solid var(--line);border-radius:5px"></td><td><input type="number" step="0.01" value="${v}" style="width:110px;padding:5px;border:1px solid var(--line);border-radius:5px;text-align:right"></td><td><button class="btn sm" type="button">×</button></td>`; tr.querySelector('button').onclick=()=>{ tr.remove(); calc(); }; tr.querySelectorAll('input').forEach(i=>i.oninput=calc); $('#cItens tbody').appendChild(tr); };
+      $('#cAddItem').onclick=()=>addItem(); addItem(p?.acao||'', '', '');
+      ['c_desconto','c_entrada','c_n_parcelas'].forEach(i=>$('#'+i).oninput=calc);
+    }
+    calc();
+  }
+  const itensDigitados=()=>[...document.querySelectorAll('#cItens tbody tr')].map(tr=>{ const i=tr.querySelectorAll('input'); return {descricao:i[0].value.trim(),fundamentacao:i[1].value.trim(),valor:Number(i[2].value)||0}; }).filter(x=>x.descricao||x.valor);
+  function calc(){
+    if(!$('#cItens')) return;
+    const sub=itensDigitados().reduce((s,i)=>s+i.valor,0), desc=Number($('#c_desconto').value)||0, tot=Math.max(0,sub-desc), ent=Number($('#c_entrada').value)||0, n=Number($('#c_n_parcelas').value)||0;
+    $('#cTot').textContent=brl(tot);
+    $('#c_valor_parcela').value = n>0 ? (Math.round((tot-ent)/n*100)/100).toFixed(2) : '';
+  }
+  function dadosDoc(){
+    if(!cli) throw new Error('Escolha o cliente.');
+    const p=byId(S.processos,$('#dProc').value), dt=$('#dData').value;
+    const d={nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'',
+      cidade:$('#dCid').value.trim(),data_extenso:dataExtenso(dt),numero_processo:p?.numero||'',vara:p?.vara||'',parte_contraria:p?.parte_contraria||''};
+    ctrTags.forEach(t=>{ const el=$('#c_'+t); if(el && el.type!=='date' && el.type!=='number') d[t]=el.value.trim(); });
+    if(ctrTags.has('itens')){
+      const it=itensDigitados(); const sub=it.reduce((s,i)=>s+i.valor,0), desc=Number($('#c_desconto').value)||0, tot=Math.max(0,sub-desc);
+      const ent=Number($('#c_entrada').value)||0, n=Number($('#c_n_parcelas').value)||0, vp=Number($('#c_valor_parcela').value)||0;
+      Object.assign(d,{itens:it.map((x,i)=>({n:String(i+1),descricao:x.descricao,fundamentacao:x.fundamentacao,valor:brl(x.valor)})),subtotal:brl(sub),desconto:desc?brl(desc):'R$ 0,00',total:brl(tot),
+        entrada:brl(ent),venc_entrada:ent?fdata($('#c_venc_entrada').value):'—',n_parcelas:n?String(n):'—',valor_parcela:n?brl(vp):'—',venc_parcela1:n?fdata($('#c_venc_parcela1').value):'—',forma_pagamento:$('#c_forma_pagamento').value.trim(),
+        _tot:tot,_ent:ent,_n:n,_vp:vp,_ve:$('#c_venc_entrada').value,_v1:$('#c_venc_parcela1').value});
+    }
+    return d;
+  }
+  async function gerar(modoPdf){
+    $('#dErr').textContent='';
+    let d; try{ d=dadosDoc(); }catch(e){ $('#dErr').textContent=e.message; return; }
+    const ids=[...document.querySelectorAll('input[name=dDoc]:checked')].map(i=>i.value); const ctr=document.querySelector('input[name=dCtr]:checked')?.value; if(ctr) ids.push(ctr);
+    if(!ids.length){ $('#dErr').textContent='Escolha pelo menos um documento.'; return; }
+    if(ctr && d.itens && !d.itens.length && ctrTags.has('itens')){ $('#dErr').textContent='Inclua pelo menos um item de honorários.'; return; }
+    const janela = modoPdf ? window.open('','_blank') : null;
+    if(modoPdf && !janela){ $('#dErr').textContent='O navegador bloqueou a janela do PDF. Permita pop-ups para este site.'; return; }
+    if(janela){ janela.document.write('<p style="font-family:sans-serif;padding:20px">Gerando PDF...</p>'); }
+    const arquivos=[];
+    for(const id of ids){
+      const m=byId(S.modelos,id);
+      const doc=new window.docxtemplater(new PizZip(await baixarModelo(m)),{paragraphLoop:true,linebreaks:true,nullGetter:()=>''});
+      doc.render(d);
+      const blob=doc.getZip().generate({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+      arquivos.push({nome:`${m.nome} - ${cli.nome}`.replace(/[\\/:*?"<>|]/g,'-'), blob});
+    }
+    if(modoPdf) await abrirPdf(janela, arquivos);
+    else arquivos.forEach((a,i)=>setTimeout(()=>baixarBlob(a.blob,a.nome+'.docx'),i*400));
+    if(ctr){ await registrarContrato(byId(S.modelos,ctr), d); }
+    toast(arquivos.length+' documento(s) gerado(s).');
+  }
+  async function registrarContrato(m, d){
+    const ja = S._ultimoContrato && S._ultimoContrato===JSON.stringify([m.id,d.numero_contrato,cli.id]);
+    if(ja) return; S._ultimoContrato=JSON.stringify([m.id,d.numero_contrato,cli.id]);
+    const pid=$('#dProc').value||null;
+    const {_tot,_ent,_n,_vp,_ve,_v1,itens,...resto}=d;
+    const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
+    if($('#dLanc').checked && _tot>0){
+      const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
+      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',obs:'Contrato nº '+(d.numero_contrato||'')};
+      const rows=[];
+      if(_ent>0) rows.push({...base,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:_ent,data:_ve,vencimento:_ve});
+      const g=_n>1?uuid():null;
+      for(let i=0;i<_n;i++){ const v=addMeses(_v1,i); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:_vp,data:v,vencimento:v,grupo_id:g,parcela:_n>1?i+1:null,total_parcelas:_n>1?_n:null}); }
+      if(rows.length){ const r=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=r.concat(S.lanc); toast(`${rows.length} lançamento(s) de honorários criados no financeiro.`); }
+    }
+  }
+  $('#dWord').onclick=()=>gerar(false);
+  $('#dPdf').onclick=()=>gerar(true);
+};
+function baixarBlob(blob,nome){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nome; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000); }
+async function abrirPdf(janela, arquivos){
+  const w=janela; const d=w.document;
+  d.open(); d.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(arquivos.map(a=>a.nome).join(' + '))}</title>
+  <style>body{margin:0;background:#e9ebee}.barra{position:sticky;top:0;background:#14213d;color:#fff;padding:10px 16px;font:14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}
+  .barra button{background:#fff;border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer}
+  .docx-wrapper{background:#e9ebee!important;padding:20px 0!important}.docx-wrapper>section.docx{box-shadow:0 2px 10px rgba(0,0,0,.15);margin-bottom:20px!important}
+  @media print{.barra{display:none}body,.docx-wrapper{background:#fff!important;padding:0!important}.docx-wrapper>section.docx{box-shadow:none;margin:0!important;break-after:page}@page{margin:0}}</style></head>
+  <body><div class="barra"><span style="flex:1">Na janela de impressão, escolha <b>Salvar como PDF</b> e deixe as margens em "Nenhuma".</span><button onclick="print()">Salvar PDF</button></div><div id="c"></div></body></html>`);
+  d.close();
+  const cont=d.getElementById('c');
+  for(const a of arquivos){ const div=d.createElement('div'); cont.appendChild(div);
+    await docx.renderAsync(a.blob, div, d.head, {inWrapper:true, ignoreWidth:false, ignoreHeight:false, breakPages:true, renderHeaders:true, renderFooters:true, renderFootnotes:true, useBase64URL:true}); }
+  setTimeout(()=>{ try{ w.focus(); w.print(); }catch(e){} }, 700);
+}
+
+VIEWS.p_contratos = () => {
+  $('#view').innerHTML = `<div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:75vh"><table><thead><tr><th>Data</th><th>Nº</th><th>Modelo</th><th>Cliente</th><th>Objeto</th><th class="num">Total</th></tr></thead><tbody>
+  ${S.contratos.map(k=>`<tr style="cursor:pointer" onclick="${k.cliente_id?`abrirCliente('${k.cliente_id}')`:''}"><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${esc(k.modelo||'')}</td><td>${esc(nomeCli(k.cliente_id))}</td><td>${esc(k.dados?.objeto||'')}</td><td class="num">${k.total?brl(k.total):''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhum contrato gerado ainda.</td></tr>'}
+  </tbody></table></div></div>`;
+};
+
+/* ---------- MODELOS ---------- */
+VIEWS.p_modelos = () => {
+  $('#view').innerHTML = `<div class="card" style="margin-bottom:14px"><h3>Enviar modelos (.docx)</h3>
+    <p class="muted" style="margin-top:0">Marque no Word os campos variáveis com chaves, por exemplo <code>{nome}</code>, <code>{cpf}</code>, <code>{endereco}</code>, <code>{data_extenso}</code>. Arquivos cujo nome começa com "Contrato" entram como contrato.</p>
+    <input type="file" id="mFile" accept=".docx" multiple> <button class="btn pri" id="mEnviar">Enviar</button> <span id="mSt" class="muted"></span></div>
+  <div class="card" style="padding:0"><table><thead><tr><th>Modelo</th><th>Tipo</th><th>Campos</th><th></th></tr></thead><tbody>
+  ${S.modelos.map(m=>`<tr><td><b>${esc(m.nome)}</b></td><td>${m.categoria==='contrato'?'Contrato':'Procuração / declaração'}</td><td class="muted" id="mt_${m.id}" style="font-size:12px">…</td>
+    <td class="num"><button class="btn sm" onclick="baixarModeloOriginal('${m.id}')">Baixar</button> <button class="btn sm" onclick="renomearModelo('${m.id}')">Editar</button> <button class="btn sm danger" onclick="excluirModelo('${m.id}')">Excluir</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhum modelo.</td></tr>'}
+  </tbody></table></div>`;
+  S.modelos.forEach(async m=>{ try{ const t=[...tagsDoModelo(await baixarModelo(m))]; const el=$('#mt_'+m.id); if(el) el.textContent=t.join(', '); }catch(e){} });
+  $('#mEnviar').onclick = async () => {
+    const files=[...$('#mFile').files]; if(!files.length){ toast('Escolha os arquivos.'); return; }
+    let n=0;
+    for(const f of files){
+      $('#mSt').textContent=`Enviando ${f.name}...`;
+      const path=`${S.user.id}/${uuid()}.docx`;
+      const {error}=await sb.storage.from('modelos').upload(path,f,{contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+      if(error){ toast('Erro: '+error.message); continue; }
+      const nome=f.name.replace(/\.docx$/i,'');
+      const d=await q(sb.from('modelos').insert({nome,categoria:/^contrato/i.test(nome)?'contrato':'cliente',arquivo:path,ordem:/^contrato/i.test(nome)?50:10}).select()); S.modelos.push(d[0]); n++;
+    }
+    $('#mSt').textContent=''; toast(n+' modelo(s) enviado(s).'); VIEWS.p_modelos();
+  };
+};
+window.baixarModeloOriginal = async id => { const m=byId(S.modelos,id); baixarBlob(new Blob([await baixarModelo(m)]), m.nome+'.docx'); };
+window.renomearModelo = id => {
+  const m=byId(S.modelos,id);
+  abrirModal(`<h3>Editar modelo</h3><label class="f"><span>Nome</span><input id="rmN" value="${esc(m.nome)}"></label>
+  <label class="f"><span>Tipo</span><select id="rmC"><option value="cliente">Procuração / declaração</option><option value="contrato">Contrato</option></select></label>
+  <label class="f"><span>Substituir arquivo (opcional)</span><input type="file" id="rmF" accept=".docx"></label>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rmOk">Salvar</button></div>`);
+  $('#rmC').value=m.categoria;
+  $('#rmOk').onclick=async()=>{
+    const f=$('#rmF').files[0];
+    if(f){ const {error}=await sb.storage.from('modelos').update(m.arquivo,f,{contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',upsert:true}); if(error){ toast('Erro: '+error.message); return; } delete modeloCache[m.id]; }
+    const row={nome:$('#rmN').value.trim()||m.nome,categoria:$('#rmC').value}; await q(sb.from('modelos').update(row).eq('id',id)); Object.assign(m,row); fecharModal(); render(); };
+};
+window.excluirModelo = id => confirmar('Excluir este modelo? Os documentos já gerados não são afetados.', async()=>{
+  const m=byId(S.modelos,id); await sb.storage.from('modelos').remove([m.arquivo]); await q(sb.from('modelos').delete().eq('id',id)); S.modelos=S.modelos.filter(x=>x.id!==id); render(); });
+
+/* ao trocar de área pelo menu, render() já cuida; se o app já iniciou antes deste arquivo carregar, recarrega */
+if(S.user){ carregarProc().then(()=>{ if(S.area==='proc') render(); }); }
