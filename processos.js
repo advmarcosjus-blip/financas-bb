@@ -957,7 +957,7 @@ VIEWS.p_documentos = () => {
     const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
-      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',obs:'Contrato nº '+(d.numero_contrato||'')};
+      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,obs:'Contrato nº '+(d.numero_contrato||'')};
       const rows=[];
       if(_ent>0) rows.push({...base,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:_ent,data:_ve,vencimento:_ve});
       const g=_n>1?uuid():null;
@@ -984,13 +984,49 @@ async function abrirPdf(janela, arquivos){
   setTimeout(()=>{ try{ w.focus(); w.print(); }catch(e){} }, 700);
 }
 
+const SIT_CTR={ativo:['Ativo','ok'],suspenso:['Suspenso','wait'],encerrado:['Encerrado','neu']};
+const pillCtr = k => { const [t,c]=SIT_CTR[k.situacao||'ativo']||SIT_CTR.ativo; return `<span class="pill ${c}">${t}</span>`; };
+const lancsDoContrato = k => (S.lanc||[]).filter(l=>l.contrato_id===k.id || (!l.contrato_id && k.numero && l.obs==='Contrato nº '+k.numero && l.cliente_id===k.cliente_id));
+let CTRF={sit:'',busca:''};
 VIEWS.p_contratos = () => {
-  const ed=pode('contratos','gerar');
-  $('#view').innerHTML = `<div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:75vh"><table><thead><tr><th>Data</th><th>Nº</th><th>Modelo</th><th>Cliente</th><th>Objeto</th>${verFin()?'<th class="num">Total</th>':''}<th></th></tr></thead><tbody>
-  ${S.contratos.map(k=>`<tr><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${esc(k.modelo||'')}</td><td>${k.cliente_id?`<a href="#" onclick="event.preventDefault();abrirCliente('${k.cliente_id}')">${esc(nomeCli(k.cliente_id))}</a>`:''}</td><td>${esc(k.dados?.objeto||'')}</td>${verFin()?`<td class="num">${k.total?brl(k.total):''}</td>`:''}
-    <td class="num" style="white-space:nowrap"><button class="btn sm" onclick="ctrArquivo('${k.id}',false)">Word</button> <button class="btn sm" onclick="ctrArquivo('${k.id}',true)">PDF</button> ${ed?`<button class="btn sm" onclick="ctrEditar('${k.id}')">Editar</button>`:''}</td></tr>`).join('')||`<tr><td colspan="7" class="empty">Nenhum contrato gerado.</td></tr>`}
+  const ed=pode('contratos','gerar'), fin=verFin();
+  let K=S.contratos.slice();
+  if(CTRF.sit) K=K.filter(k=>(k.situacao||'ativo')===CTRF.sit);
+  if(CTRF.busca){ const b=CTRF.busca.toLowerCase(); K=K.filter(k=>((k.numero||'')+' '+nomeCli(k.cliente_id)+' '+(k.dados?.objeto||'')+' '+(k.modelo||'')).toLowerCase().includes(b)); }
+  const cont=s=>S.contratos.filter(k=>(k.situacao||'ativo')===s).length;
+  let abertoTot=0;
+  const linhas=K.map(k=>{
+    let finCols='';
+    if(fin){ const L=lancsDoContrato(k), rec=L.filter(l=>l.pago).reduce((a,l)=>a+Number(l.valor),0), ab=L.filter(l=>!l.pago).reduce((a,l)=>a+Number(l.valor),0); abertoTot+=ab;
+      finCols=`<td class="num">${k.total?brl(k.total):''}</td><td class="num">${rec?brl(rec):'<span class="muted">—</span>'}</td><td class="num ${ab&&L.some(l=>!l.pago&&(l.vencimento||l.data)<hoje())?'neg':''}">${ab?brl(ab):'<span class="muted">—</span>'}</td>`; }
+    return `<tr><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${pillCtr(k)}</td><td>${k.cliente_id?`<a href="#" onclick="event.preventDefault();abrirCliente('${k.cliente_id}')">${esc(nomeCli(k.cliente_id))}</a>`:''}<br><span class="muted" style="font-size:12px">${esc(k.modelo||'')}</span></td><td>${esc(k.dados?.objeto||'')}</td>${finCols}
+    <td class="num" style="white-space:nowrap"><button class="btn sm" onclick="ctrArquivo('${k.id}',false)">Word</button> <button class="btn sm" onclick="ctrArquivo('${k.id}',true)">PDF</button> ${ed?`<button class="btn sm" onclick="ctrEditar('${k.id}')">Editar</button>`:''} ${ehDono()?`<button class="btn sm danger" onclick="ctrExcluir('${k.id}')">Excluir</button>`:''}</td></tr>`; }).join('');
+  $('#view').innerHTML = `<div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
+    <input id="ctrB" placeholder="Buscar nº, cliente, objeto..." value="${esc(CTRF.busca)}" style="min-width:260px">
+    ${[['','Todos',S.contratos.length],['ativo','Ativos',cont('ativo')],['suspenso','Suspensos',cont('suspenso')],['encerrado','Encerrados',cont('encerrado')]].map(([v,t,n])=>`<button class="btn sm ${CTRF.sit===v?'pri':''}" onclick="CTRF.sit='${v}';render()">${t} (${n})</button>`).join('')}
+    ${fin?`<span class="grow"></span><span class="muted">Em aberto nos contratos listados: <b>${brl(abertoTot)}</b></span>`:''}</div>
+  <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Data</th><th>Nº</th><th>Situação</th><th>Cliente</th><th>Objeto</th>${fin?'<th class="num">Total</th><th class="num">Recebido</th><th class="num">Em aberto</th>':''}<th></th></tr></thead><tbody>
+  ${linhas||`<tr><td colspan="9" class="empty">Nenhum contrato.</td></tr>`}
   </tbody></table></div></div>
   <p class="muted" style="font-size:12.5px">Word abre o contrato para editar livremente ou imprimir. PDF sai pronto para imprimir. A qualificação do cliente é sempre puxada do cadastro atual.</p>`;
+  const b=$('#ctrB'); b.oninput=()=>{ CTRF.busca=b.value; clearTimeout(b._t); b._t=setTimeout(()=>{ render(); const n=$('#ctrB'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+};
+window.ctrExcluir = id => {
+  const k=S.contratos.find(x=>x.id===id); const L=lancsDoContrato(k);
+  const pagos=L.filter(l=>l.pago), abertos=L.filter(l=>!l.pago), soma=a=>brl(a.reduce((s,l)=>s+Number(l.valor),0));
+  abrirModal(`<h3>Excluir contrato ${esc(k.numero||'')}</h3>
+  <p><b>${esc(nomeCli(k.cliente_id))}</b> · ${esc(k.modelo||'')}${k.dados?.objeto?' · '+esc(k.dados.objeto):''}</p>
+  ${pagos.length?`<div class="card" style="background:#fff4e5;border:1px solid #f0c36d;margin:10px 0;padding:12px 14px"><b>⚠ Este contrato tem ${pagos.length} parcela(s) já paga(s), somando ${soma(pagos)}.</b><br>Essas parcelas serão mantidas no financeiro, porque o valor já foi recebido. Só as parcelas em aberto serão excluídas.</div>`:''}
+  <p>${abertos.length?`Serão excluídas <b>${abertos.length} parcela(s) em aberto</b> no financeiro, somando <b>${soma(abertos)}</b>.`:'Não há parcelas em aberto no financeiro.'}</p>
+  <p class="muted" style="font-size:12.5px">O contrato sai da lista de contratos gerados. Esta ação não pode ser desfeita. Se o contrato só deixou de valer, prefira mudar a situação para "Encerrado" ou "Suspenso" em Editar.</p>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn danger" id="ceDel">Excluir contrato${abertos.length?' e parcelas em aberto':''}</button></div>`);
+  $('#ceDel').onclick=async()=>{
+    $('#ceDel').disabled=true;
+    if(abertos.length){ const ids=abertos.map(l=>l.id); await q(sb.from('lancamentos').delete().in('id',ids)); S.lanc=S.lanc.filter(l=>!ids.includes(l.id)); }
+    if(pagos.length){ const ids=pagos.map(l=>l.id); const upd={obs:'Contrato nº '+(k.numero||'')+' (contrato excluído)'}; await q(sb.from('lancamentos').update(upd).in('id',ids)); pagos.forEach(l=>Object.assign(l,upd,{contrato_id:null})); }
+    await q(sb.from('contratos').delete().eq('id',k.id)); S.contratos=S.contratos.filter(x=>x.id!==k.id);
+    fecharModal(); toast('Contrato excluído.'+(abertos.length?` ${abertos.length} parcela(s) em aberto removida(s).`:'')+(pagos.length?` ${pagos.length} paga(s) mantida(s).`:'')); render();
+  };
 };
 /* refaz o contrato a partir dos dados salvos, com a qualificação atual do cliente */
 function dadosContrato(k){
@@ -1020,7 +1056,7 @@ window.ctrEditar = id => {
   const itens=Array.isArray(d.itens)?d.itens:[];
   abrirModal(`<h3>Editar contrato ${esc(k.numero||'')}</h3>
   <p class="muted" style="font-size:12.5px;margin-top:0">${esc(k.modelo)} · ${esc(nomeCli(k.cliente_id))}. A qualificação vem do cadastro do cliente: para corrigi-la, edite o cliente.</p>
-  <div class="fgrid">${fixos.concat(outros).map(inp).join('')}</div>
+  <div class="fgrid"><label class="f"><span>Situação</span><select id="ceSit">${Object.entries(SIT_CTR).map(([v,[t]])=>`<option value="${v}" ${(k.situacao||'ativo')===v?'selected':''}>${t}</option>`).join('')}</select></label>${fixos.concat(outros).map(inp).join('')}</div>
   ${itens.length?`<h4 style="margin:12px 0 6px">Itens de honorários</h4>${itens.map((it,i)=>`<div class="fgrid"><label class="f"><span>Item ${i+1}</span><input data-i="${i}" data-c="descricao" value="${esc(it.descricao||'')}"></label><label class="f"><span>Fundamentação · ${esc(it.valor||'')}</span><input data-i="${i}" data-c="fundamentacao" value="${esc(it.fundamentacao||'')}"></label></div>`).join('')}<p class="muted" style="font-size:12px">Valores e parcelas não mudam aqui, porque já geraram lançamentos no financeiro. Para outros ajustes, baixe em Word e edite.</p>`:''}
   <div class="err" id="ceErr"></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn" id="ceWord">Salvar e baixar Word</button><button class="btn pri" id="ceOk">Salvar</button></div>`,{largo:true});
@@ -1028,7 +1064,7 @@ window.ctrEditar = id => {
     const nd=JSON.parse(JSON.stringify(d));
     document.querySelectorAll('#modalBox [data-t]').forEach(el=>nd[el.dataset.t]=el.value.trim());
     document.querySelectorAll('#modalBox [data-i]').forEach(el=>{ nd.itens[+el.dataset.i][el.dataset.c]=el.value.trim(); });
-    const upd={dados:nd,numero:nd.numero_contrato||null};
+    const upd={dados:nd,numero:nd.numero_contrato||null,situacao:$('#ceSit').value};
     await q(sb.from('contratos').update(upd).eq('id',k.id)); Object.assign(k,upd);
     modalSujo=false; fecharModal(); toast('Contrato atualizado.'); render();
   };
