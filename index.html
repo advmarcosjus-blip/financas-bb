@@ -1449,7 +1449,8 @@ window.baixar = id => {
   <label class="f"><span>Conta</span><select id="bxC">${contas.map(c=>`<option value="${c.id}" ${c.id===l.conta_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="bxOk">Confirmar</button></div>`);
   const ant=()=>!!$('#bxAnt')?.checked;
-  const modoAnt=()=>{ const on=ant(); $('#bxV').value=(on?totSerie:prev).toFixed(2); $('#bxV').closest('label').querySelector('span').textContent=on?'Valor líquido recebido (todas)':'Valor '+(rec?'recebido':'pago'); $('#bxV').closest('.fgrid').querySelector('input[disabled]').value=brl(on?totSerie:prev); dif(); };
+  const contaC6=contas.find(x=>/\bc6\b/i.test(x.nome));
+  const modoAnt=()=>{ const on=ant(); if(on && contaC6) $('#bxC').value=contaC6.id; $('#bxV').value=(on?totSerie:prev).toFixed(2); $('#bxV').closest('label').querySelector('span').textContent=on?'Valor líquido recebido (todas)':'Valor '+(rec?'recebido':'pago'); $('#bxV').closest('.fgrid').querySelector('input[disabled]').value=brl(on?totSerie:prev); dif(); };
   const dif=()=>{ if(ant()){ const v=Number($('#bxV').value)||0, t=Math.round((totSerie-v)*100)/100, el=$('#bxDif'); $('#bxParcialW').classList.add('hidden');
       el.innerHTML = t>0.004 ? `<span class="pill late">Taxa do cartão: ${brl(t)}</span> <span class="muted">(${(t/totSerie*100).toFixed(2).replace('.',',')}% do total)</span>` : '<span class="muted">Sem taxa.</span>'; return; }
     const v=Number($('#bxV').value)||0, d=Math.round((v-prev)*100)/100, el=$('#bxDif');
@@ -1470,7 +1471,8 @@ window.baixar = id => {
       if(taxa>0.004){
         const cat=S.categorias.find(x=>x.escopo===l.escopo && x.tipo==='despesa' && /tarifa|taxa/i.test(x.nome));
         const ref=l.obs&&/^Contrato nº/.test(l.obs)?l.obs.replace(/ \(contrato excluído\)$/,''):l.descricao;
-        const desp={escopo:l.escopo,tipo:'despesa',descricao:'Taxa de antecipação do cartão · '+ref,valor:taxa,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:c,categoria_id:cat?.id||null,cliente_id:l.cliente_id||null,processo_id:l.processo_id||null,contrato_id:l.contrato_id||null};
+        const nomeC=byId(S.contas,c)?.nome||'';
+        const desp={escopo:l.escopo,tipo:'despesa',descricao:'Taxa bancária'+(nomeC?' '+nomeC:'')+' · antecipação do cartão · '+ref,valor:taxa,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:c,categoria_id:cat?.id||null,cliente_id:l.cliente_id||null,processo_id:l.processo_id||null,contrato_id:l.contrato_id||null};
         const ins=await q(sb.from('lancamentos').insert(desp).select()); S.lanc=ins.concat(S.lanc);
       }
       fecharModal(); toast(`${ids.length} parcelas baixadas${taxa>0.004?' · taxa de '+brl(taxa)+' lançada':''}.`); render(); return;
@@ -1513,6 +1515,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=29"></script>
+<script src="processos.js?v=30"></script>
 </body>
 </html>

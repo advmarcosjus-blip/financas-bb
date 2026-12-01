@@ -311,9 +311,28 @@ const QUALIDADES_REP = ['sua mãe','seu pai','sua genitora','seu genitor','sua t
 const idadeDe = nasc => { if(!nasc) return null; const h=new Date(), d=new Date(nasc+'T12:00'); let a=h.getFullYear()-d.getFullYear(); const m=h.getMonth()-d.getMonth(); if(m<0||(m===0&&h.getDate()<d.getDate())) a--; return a; };
 const ehMenor = c => c && (c.tipo||'PF')==='PF' && (idadeDe(c.nascimento)??99) < 18;
 const precisaRep = c => c && ((c.tipo||'PF')==='PJ' || ehMenor(c) || c.incapaz);
-const flex = (c,m,f,a) => c?.genero==='F'?f:c?.genero==='M'?m:a;
+/* gênero: o do cadastro; se vazio, deduz pela nacionalidade/estado civil ("brasileira") ou pelo primeiro nome */
+const NOMES_M_A = /^(luca|joshua|nicola|andrea|elias|jonas|josias|tobias|matias|isaias|messias|zacarias|ezequias|iuri|juca|bola)$/i;
+function generoDe(c){
+  if(!c) return '';
+  if(c.genero==='F'||c.genero==='M') return c.genero;
+  if((c.tipo||'PF')==='PJ') return '';
+  const w=((c.nacionalidade||'')+' '+(c.estado_civil||'')).toLowerCase().replace(/\p{L}+\(a\)/gu,'').match(/\p{L}+/gu)||[];
+  const fem=w.some(x=>/(eira|ada|ida|úva|ana|esa|ena)$/.test(x)), mas=w.some(x=>/(eiro|ado|ido|úvo|ano|ês|eno)$/.test(x));
+  if(fem && !mas) return 'F'; if(mas && !fem) return 'M';
+  const pn=(c.nome||'').trim().split(/\s+/)[0]||'';
+  if(/a$/i.test(pn) && !NOMES_M_A.test(pn)) return 'F';
+  if(/(o|os|el|il|ir|or|ur|son|ton|el|ael|ias|eus|us|i|im|in)$/i.test(pn)) return 'M';
+  return '';
+}
+const flex = (c,m,f,a) => { const g=generoDe(c); return g==='F'?f:g==='M'?m:a; };
+/* "casado(a)", "brasileiro(a)", "professor(a)" -> forma do gênero */
+function generoTexto(c, txt){
+  if(!txt) return txt; const g=generoDe(c); if(!g) return txt;
+  return txt.replace(/(\p{L}+)o\(a\)/gu, (_,r)=>r+(g==='F'?'a':'o')).replace(/(\p{L}+)\(a\)/gu, (_,r)=>r+(g==='F'?'a':''));
+}
 function qualificacaoPF(c){
-  const partes=[c.nacionalidade, c.estado_civil, c.profissao].filter(Boolean);
+  const partes=[c.nacionalidade, c.estado_civil, c.profissao].filter(Boolean).map(x=>generoTexto(c,x));
   if(c.rg) partes.push(`${flex(c,'portador','portadora','portador(a)')} da Cédula de Identidade n.º ${c.rg}${c.orgao_rg?', expedida pela '+c.orgao_rg:''}`);
   if(c.documento) partes.push(`${flex(c,'inscrito','inscrita','inscrito(a)')} no CPF sob o n.º ${c.documento}`);
   if(c.endereco) partes.push(`${flex(c,'residente e domiciliado','residente e domiciliada','residente e domiciliado(a)')} na ${c.endereco}`);
@@ -788,6 +807,13 @@ const TAG_ROTULO = {comarca:'Comarca',objeto:'Objeto (ação / serviço)',instan
 
 /* nº do contrato: ANO.697/SEQ  (ex.: 2026.697/205) · SEQ segue de 1 em 1 a partir do maior já usado (último manual: 204) */
 const CTR_FIXO='697', CTR_ULTIMO_MANUAL=204;
+/* "primeira" -> "primeira instância"; "primeira e segunda" -> "primeira e segunda instâncias" */
+function instSufixo(v){
+  v=(v||'').trim(); if(/inst[âa]ncia/i.test(v)) return '';
+  if(!v) return ' instância';
+  const plural=/(\se\s|,|\/|;|\bambas\b|\btodas\b|\bdemais\b)/i.test(v) || /^\s*(duas|tr[êe]s|\d{1,}\s*[ªa]?\s*e)/i.test(v);
+  return plural?' instâncias':' instância';
+}
 function proximoNumeroContrato(){
   let max=CTR_ULTIMO_MANUAL;
   (S.contratos||[]).forEach(c=>{ const m=String(c.numero||'').match(/\.697\/(\d+)\s*$/); if(m) max=Math.max(max,Number(m[1])); });
@@ -887,10 +913,10 @@ VIEWS.p_documentos = () => {
       <label class="f"><span>Entrada (R$)</span><input id="c_entrada" type="number" step="0.01" value="0"></label><label class="f"><span>Vencimento da entrada</span><input id="c_venc_entrada" type="date" value="${hoje()}"></label>
       <label class="f"><span>Nº de parcelas</span><input id="c_n_parcelas" type="number" min="0" value="0"></label><label class="f"><span>Valor de cada parcela</span><input id="c_valor_parcela" type="number" step="0.01" readonly style="background:#f4f5f7"></label>
       <label class="f"><span>Vencimento da 1ª parcela</span><input id="c_venc_parcela1" type="date" value="${addMeses(hoje(),1)}"></label>
-      <label class="f"><span>Forma de pagamento</span><input id="c_forma_pagamento" list="dlForma" value="Pix"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label>
+      <label class="f"><span>Forma de pagamento</span><input id="c_forma_pagamento" list="dlForma" value="" placeholder="Escolha ou digite"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label>
       <label class="chk s2 hidden" id="dAntecW"><input type="checkbox" id="dAntec" checked> Cartão com antecipação programada (no financeiro, a baixa quita todas as parcelas pelo valor líquido)</label></div>`;
     }
-    const outras=[...ctrTags].filter(t=>!TAGS_CLIENTE.includes(t) && !['qual_a','rep_nome','qual_b','qualificacao','assinatura','objeto_proc','data_extenso','cidade','itens','n','descricao','fundamentacao','valor','subtotal','total','numero_contrato','comarca','objeto','instancias','percentual_exito','desconto','entrada','venc_entrada','n_parcelas','valor_parcela','venc_parcela1','forma_pagamento','numero_processo','vara','parte_contraria'].includes(t));
+    const outras=[...ctrTags].filter(t=>!TAGS_CLIENTE.includes(t) && !['inst_sufixo','qual_a','rep_nome','qual_b','qualificacao','assinatura','objeto_proc','data_extenso','cidade','itens','n','descricao','fundamentacao','valor','subtotal','total','numero_contrato','comarca','objeto','instancias','percentual_exito','desconto','entrada','venc_entrada','n_parcelas','valor_parcela','venc_parcela1','forma_pagamento','numero_processo','vara','parte_contraria'].includes(t));
     if(outras.length) h+='<div class="fgrid">'+outras.map(t=>`<label class="f"><span>${esc(TAG_ROTULO[t]||t)}</span><input id="c_${t}"></label>`).join('')+'</div>';
     box.innerHTML=h;
     if(has('itens')){
@@ -915,12 +941,13 @@ VIEWS.p_documentos = () => {
     const d={objeto_proc:window._objetoProc(temProc), nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli).split(MARCA).join(''), ...qualPartes(cli), assinatura:assinatura(cli),
       cidade:$('#dCid').value.trim(),data_extenso:dataExtenso(dt),numero_processo:p?.numero||'',vara:p?.vara||'',parte_contraria:p?.parte_contraria||''};
     ctrTags.forEach(t=>{ const el=$('#c_'+t); if(el && el.type!=='date' && el.type!=='number') d[t]=el.value.trim(); });
+    d.inst_sufixo=instSufixo(d.instancias);
     if(ctrTags.has('itens')){
       const it=itensDigitados(); const sub=it.reduce((s,i)=>s+i.valor,0), desc=Number($('#c_desconto').value)||0, tot=Math.max(0,sub-desc);
       const ent=Number($('#c_entrada').value)||0, n=Number($('#c_n_parcelas').value)||0, vp=Number($('#c_valor_parcela').value)||0;
       Object.assign(d,{itens:it.map((x,i)=>({n:String(i+1),descricao:x.descricao,fundamentacao:x.fundamentacao,valor:brl(x.valor)})),subtotal:brl(sub),desconto:desc?brl(desc):'R$ 0,00',total:brl(tot),
-        entrada:brl(ent),venc_entrada:ent?fdata($('#c_venc_entrada').value):'—',n_parcelas:n?String(n):'—',valor_parcela:n?brl(vp):'—',venc_parcela1:n?fdata($('#c_venc_parcela1').value):'—',forma_pagamento:$('#c_forma_pagamento').value.trim(),
-        _tot:tot,_ent:ent,_n:n,_vp:vp,_ve:$('#c_venc_entrada').value,_v1:$('#c_venc_parcela1').value});
+        entrada:brl(ent),venc_entrada:ent?fdata($('#c_venc_entrada').value):'—',n_parcelas:n?String(n):'—',valor_parcela:n?brl(vp):'—',venc_parcela1:n?(/cart/i.test($('#c_forma_pagamento').value)?'conforme fatura do cartão de crédito':fdata($('#c_venc_parcela1').value)):'—',forma_pagamento:$('#c_forma_pagamento').value.trim(),
+        _tot:tot,_ent:ent,_n:n,_vp:vp,_ve:$('#c_venc_entrada').value,_v1:/cart/i.test($('#c_forma_pagamento').value)?(addMeses($('#dData').value||hoje(),1)):$('#c_venc_parcela1').value});
     }
     return d;
   }
@@ -951,8 +978,8 @@ VIEWS.p_documentos = () => {
     toast(arquivos.length+' documento(s) gerado(s).');
   }
   async function registrarContrato(m, d){
-    const ja = S._ultimoContrato && S._ultimoContrato===JSON.stringify([m.id,d.numero_contrato,cli.id]);
-    if(ja) return; S._ultimoContrato=JSON.stringify([m.id,d.numero_contrato,cli.id]);
+    // evita duplicar quando o mesmo contrato é gerado de novo (Word e depois PDF)
+    if(d.numero_contrato && S.contratos.some(k=>k.numero===d.numero_contrato && k.cliente_id===cli.id && k.modelo===m.nome)) return;
     const pid=$('#dProc').value||null;
     const {_tot,_ent,_n,_vp,_ve,_v1,itens,...resto}=d;
     const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
@@ -963,10 +990,13 @@ VIEWS.p_documentos = () => {
       if(_ent>0) rows.push({...base,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:_ent,data:_ve,vencimento:_ve});
       const g=_n>1?uuid():null;
       for(let i=0;i<_n;i++){ const v=addMeses(_v1,i); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:_vp,data:v,vencimento:v,grupo_id:g,parcela:_n>1?i+1:null,total_parcelas:_n>1?_n:null}); }
+      if(!rows.length){ const v=_v1||$('#dData').value||hoje(); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:_tot,data:v,vencimento:v}); }
       if(rows.length){ const r=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=r.concat(S.lanc); toast(`${rows.length} lançamento(s) de honorários criados no financeiro.`); }
     }
   }
-  document.addEventListener('input',e=>{ if(e.target.id==='c_forma_pagamento') $('#dAntecW')?.classList.toggle('hidden',!/cart/i.test(e.target.value)); });
+  const formaCartao=()=>{ const f=$('#c_forma_pagamento'); if(!f) return; const cart=/cart/i.test(f.value); $('#dAntecW')?.classList.toggle('hidden',!cart); const v1=$('#c_venc_parcela1'); if(v1){ v1.disabled=cart; v1.style.background=cart?'#f4f5f7':''; v1.title=cart?'No cartão, as parcelas seguem a fatura do cliente':''; } };
+  document.addEventListener('input',e=>{ if(e.target.id==='c_forma_pagamento') formaCartao(); });
+  document.addEventListener('change',e=>{ if(e.target.id==='c_forma_pagamento') formaCartao(); });
   $('#dWord').onclick=()=>gerar(false);
   $('#dPdf').onclick=()=>gerar(true);
 };
@@ -1035,6 +1065,7 @@ function dadosContrato(k){
   const d=JSON.parse(JSON.stringify(k.dados||{})); const c=byId(S.clientes,k.cliente_id);
   if(c) Object.assign(d,{nome:c.nome,nacionalidade:c.nacionalidade||'',estado_civil:c.estado_civil||'',profissao:c.profissao||'',rg:c.rg||'',orgao_rg:c.orgao_rg||'',cpf:c.documento||'',endereco:c.endereco||'',qualificacao:qualificacao(c).split(MARCA).join(''),...qualPartes(c),assinatura:assinatura(c)});
   if(!d.numero_contrato) d.numero_contrato=k.numero||'';
+  d.inst_sufixo=instSufixo(d.instancias);
   return d;
 }
 window.ctrArquivo = async (id, pdf) => {
