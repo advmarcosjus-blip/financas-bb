@@ -836,7 +836,9 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wNat"><span>Honorário</span><select id="lNat"><option value="">Não é honorário</option>${Object.entries(NAT).map(([k,v])=>`<option value="${k}" ${l.natureza_honorario===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label class="chk" id="wReemb" style="align-self:end"><input type="checkbox" id="lReemb" ${l.reembolsavel?'checked':''}> Custa reembolsável pelo cliente</label>`:''}
     ${!ed?`<label class="f" id="wRep"><span>Repetição</span><select id="lRep"><option value="">Lançamento único</option><option value="parc">Parcelado</option><option value="fixo">Fixo mensal</option></select></label>
-    <label class="f hidden" id="wN"><span id="lNLbl">Nº de parcelas</span><input id="lN" type="number" min="2" max="120" value="2"></label>`:''}
+    <label class="f hidden" id="wN"><span id="lNLbl">Nº de parcelas</span><input id="lN" type="number" min="2" max="120" value="2"></label>
+    <label class="f s2 hidden" id="wModo"><span>O valor digitado acima é</span><select id="lModo"><option value="parcela">O valor de cada parcela</option><option value="total">O valor total (será dividido)</option></select></label>
+    <div class="s2 muted hidden" id="lResumo" style="margin:-4px 0 10px;font-size:13px"></div>`:''}
     <label class="f s2"><span>Observações</span><textarea id="lObs" rows="2">${esc(l.obs&&!l.obs.startsWith('fatura:')?l.obs:'')}</textarea></label>
   </div>
   ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, favorecido, categoria e conta às parcelas seguintes (${ed.parcela}/${ed.total_parcelas})</label>`:''}
@@ -864,7 +866,14 @@ window.formLanc = (id, pre={}) => {
     if(pre.reembolsavel){ setTimeout(()=>{ const a=catsE('despesa').find(c=>/custas/i.test(c.nome)); if(a) $('#lCat').value=a.id; }); }
     if(pre.natureza_honorario) setTimeout(()=>$('#lNat').onchange());
   }
-  if(!ed){ $('#lRep').onchange=()=>{ const v=$('#lRep').value; $('#wN').classList.toggle('hidden',!v); $('#lNLbl').textContent= v==='fixo'?'Por quantos meses':'Nº de parcelas'; if(v==='fixo') $('#lN').value=12; }; }
+  if(!ed){
+    const resumo=()=>{ const v=$('#lRep').value, n=Math.max(2,Number($('#lN').value)||2), val=Number($('#lValor').value)||0, el=$('#lResumo');
+      el.classList.toggle('hidden',!v||!val);
+      if(v==='parc'){ const modo=$('#lModo').value; el.textContent = modo==='total' ? `${n}x de ${brl(Math.floor(val/n*100)/100)} (total ${brl(val)})` : `${n}x de ${brl(val)} = total ${brl(val*n)}`; }
+      else if(v==='fixo') el.textContent = `${brl(val)} por mês, durante ${n} meses`; };
+    $('#lRep').onchange=()=>{ const v=$('#lRep').value; $('#wN').classList.toggle('hidden',!v); $('#wModo').classList.toggle('hidden',v!=='parc'); $('#lNLbl').textContent= v==='fixo'?'Por quantos meses':'Nº de parcelas'; if(v==='fixo') $('#lN').value=12; resumo(); };
+    ['lN','lValor'].forEach(i=>$('#'+i).addEventListener('input',resumo)); $('#lModo').onchange=resumo;
+  }
   ajustar();
 
   $('#lOk').onclick = async () => {
@@ -896,10 +905,11 @@ window.formLanc = (id, pre={}) => {
       const rep=$('#lRep').value, n=rep?Math.max(2,Math.min(120,Number($('#lN').value)||2)):1;
       const grupo = n>1?uuid():null; const rows=[];
       // parcelado: divide o valor, ajustando centavos na 1ª parcela
-      const vParc = rep==='parc' ? Math.floor(valor/n*100)/100 : valor;
+      const dividir = rep==='parc' && $('#lModo').value==='total';
+      const vParc = dividir ? Math.floor(valor/n*100)/100 : valor;
       for(let i=0;i<n;i++){
         const d=addMeses(data,i);
-        const v = rep==='parc' && i===0 ? Math.round((valor - vParc*(n-1))*100)/100 : vParc;
+        const v = dividir && i===0 ? Math.round((valor - vParc*(n-1))*100)/100 : vParc;
         const r={...base, valor:v, data:d, grupo_id:grupo, parcela:n>1?i+1:null, total_parcelas:n>1?n:null};
         if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.data_pagamento=d; }
         else if(tipo!=='transferencia'){ r.vencimento=addMeses(venc,i); if(i>0){ r.pago=false; r.data_pagamento=null; } }
