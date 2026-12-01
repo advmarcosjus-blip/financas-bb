@@ -128,6 +128,20 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:2px soli
 #modal{position:fixed;inset:0;background:rgba(15,20,30,.45);display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;z-index:50;overflow:auto}
 .modal-box{background:#fff;border-radius:14px;width:100%;max-width:560px;padding:22px}
 .modal-box h3{margin:0 0 16px;font-size:18px}
+/* Pessoal: paleta tijolo */
+body.esc-pessoal:not(.area-proc){ --side:#4a1d0f; --side-ink:#ecd3c7; --accent:#b5532a; --accent-soft:#f8ebe4; --bg:#f8f4f2; }
+body.esc-pessoal:not(.area-proc) aside .sep{color:#c29a88}
+/* janela de lançamento: vermelha (despesa), verde (receita) */
+.modal-box{transition:background .2s,border-color .2s;border-top:6px solid transparent}
+.modal-box[data-tipo=despesa]{background:#fff4f3;border-top-color:#c62828}
+.modal-box[data-tipo=despesa] h3{color:#b71c1c}
+.modal-box[data-tipo=despesa] .btn.pri{background:#c62828;border-color:#c62828}
+.modal-box[data-tipo=despesa] #lTipoSeg button.on{background:#c62828;color:#fff}
+.modal-box[data-tipo=receita]{background:#f1faf3;border-top-color:#2e7d32}
+.modal-box[data-tipo=receita] h3{color:#1b5e20}
+.modal-box[data-tipo=receita] .btn.pri{background:#2e7d32;border-color:#2e7d32}
+.modal-box[data-tipo=receita] #lTipoSeg button.on{background:#2e7d32;color:#fff}
+.modal-box[data-tipo=transferencia]{border-top-color:#5f6670}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 #toast{position:fixed;bottom:20px;right:20px;background:#191919;color:#fff;padding:10px 16px;border-radius:8px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.show{opacity:1}
@@ -589,8 +603,46 @@ function optsBar(){
 }
 function itemPend(l){
   const st=statusL(l);
-  return `<div class="list-item"><span class="pill ${st.cls}">${st.t}</span><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}<br><span class="muted">${fdata(l.vencimento||l.data)}${l.favorecido_id?' · '+esc(nomeFav(l.favorecido_id)):''}${l.cliente_id?' · '+esc(nomeCli(l.cliente_id)):''}</span></span><b>${brl(l.valor)}</b><button class="btn sm" onclick="baixar('${l.id}')">Baixar</button><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></div>`;
+  return `<div class="list-item"><span class="pill ${st.cls}">${st.t}</span><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}<br><span class="muted">${fdata(l.vencimento||l.data)}${l.favorecido_id?' · '+esc(nomeFav(l.favorecido_id)):''}${l.cliente_id?' · '+esc(nomeCli(l.cliente_id)):''}</span></span><b>${brl(l.valor)}</b>${btnBoleto(l)}<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></div>`;
 }
+/* ---------- BOLETOS EFÍ (só receitas do Escritório, só o dono) ---------- */
+const ST_BOL = {new:'Novo',waiting:'Aguardando pagamento',link:'Aguardando',paid:'Pago',settled:'Pago (baixa manual)',identified:'Pago',unpaid:'Não pago',canceled:'Cancelado',expired:'Expirado',refunded:'Devolvido',contested:'Contestado'};
+const bolAtivo = l => l.efi_charge_id && !['canceled','expired'].includes(l.boleto_status);
+function btnBoleto(l){
+  if(S.papel!=='dono' || l.escopo!=='escritorio' || l.tipo!=='receita' || (l.pago && !l.efi_charge_id)) return '';
+  return bolAtivo(l) ? `<button class="btn sm" style="border-color:#2e7d32;color:#2e7d32" onclick="event.stopPropagation();boletoMenu('${l.id}')" title="${ST_BOL[l.boleto_status]||l.boleto_status||''}">Boleto ✓</button>`
+    : `<button class="btn sm" onclick="event.stopPropagation();boletoMenu('${l.id}')">Boleto</button>`;
+}
+async function efiChamar(acao, id){
+  const {data:{session}} = await sb.auth.getSession();
+  const r = await fetch(SUPABASE_URL+'/functions/v1/efi',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SUPABASE_ANON_KEY},body:JSON.stringify({acao,lancamento_id:id})});
+  const d = await r.json().catch(()=>({erro:'Resposta inválida do servidor ('+r.status+').'}));
+  if(!r.ok || d.erro) throw new Error(d.erro||('Erro '+r.status));
+  return d;
+}
+async function recarregarLanc(id){ const d=await q(sb.from('lancamentos').select('*').eq('id',id)); const i=S.lanc.findIndex(x=>x.id===id); if(d[0]&&i>=0) S.lanc[i]=d[0]; return d[0]; }
+window.boletoMenu = id => {
+  const l=byId(S.lanc,id), c=byId(S.clientes,l.cliente_id);
+  const pinta = () => { const l=byId(S.lanc,id); const at=bolAtivo(l);
+    abrirModal(`<h3>Boleto · ${esc(l.descricao)}${l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:''}</h3>
+    <div class="list-item"><span class="grow">Cliente<br><b>${esc(c?.nome||'sem cliente')}</b>${c?.documento?' · '+esc(c.documento):''}</span><span>Valor<br><b>${brl(l.valor)}</b></span><span>Vencimento<br><b>${fdata(l.vencimento||l.data)}</b></span></div>
+    ${at?`<div class="card" style="margin:12px 0;background:#f6f9f7">
+      <div style="margin-bottom:6px">Situação: <b>${ST_BOL[l.boleto_status]||l.boleto_status}</b></div>
+      ${l.boleto_linha?`<label class="f"><span>Linha digitável</span><div class="row"><input readonly value="${esc(l.boleto_linha)}" class="grow" style="font-family:monospace"><button class="btn" onclick="copiar('${esc(l.boleto_linha)}')">Copiar</button></div></label>`:''}
+      ${l.boleto_pix?`<label class="f"><span>Pix copia e cola</span><div class="row"><input readonly value="${esc(l.boleto_pix)}" class="grow"><button class="btn" onclick="copiar(this.previousElementSibling.value)">Copiar</button></div></label>`:''}
+      <div class="row">${l.boleto_pdf?`<a class="btn" target="_blank" rel="noopener" href="${esc(l.boleto_pdf)}">Abrir PDF</a>`:''}${l.boleto_link?`<a class="btn" target="_blank" rel="noopener" href="${esc(l.boleto_link)}">Abrir link do boleto</a> <button class="btn" onclick="copiar('${esc(l.boleto_link)}')">Copiar link</button>`:''}</div></div>`
+    :`<p class="muted">Será emitido pela Efí com multa de 10% e juros de 1% ao mês pro rata die após o vencimento. ${l.boleto_status==='canceled'?'O boleto anterior foi cancelado.':''}</p>`}
+    <div class="err" id="bErr"></div>
+    <div class="modal-actions">${at&&['new','waiting','unpaid','link'].includes(l.boleto_status)?'<button class="btn danger" id="bCanc" style="margin-right:auto">Cancelar boleto</button>':''}
+      <button class="btn" onclick="fecharModal()">Fechar</button>
+      ${at?'<button class="btn" id="bAtu">Atualizar situação</button>':'<button class="btn pri" id="bEmit">Emitir boleto</button>'}</div>`);
+    const trava=(b,t)=>{ b.disabled=true; b.textContent=t; };
+    if($('#bEmit')) $('#bEmit').onclick=async()=>{ trava($('#bEmit'),'Emitindo...'); try{ const d=await efiChamar('emitir',id); await recarregarLanc(id); toast('Boleto emitido'+(d.ambiente==='homologacao'?' (ambiente de TESTE da Efí)':'')+'.'); pinta(); }catch(e){ $('#bErr').textContent=e.message; $('#bEmit').disabled=false; $('#bEmit').textContent='Emitir boleto'; } };
+    if($('#bAtu')) $('#bAtu').onclick=async()=>{ trava($('#bAtu'),'Consultando...'); try{ await efiChamar('consultar',id); await recarregarLanc(id); pinta(); render(); boletoMenu(id); }catch(e){ $('#bErr').textContent=e.message; } };
+    if($('#bCanc')) $('#bCanc').onclick=()=>confirmar('Cancelar este boleto na Efí? Ele deixa de poder ser pago.',async()=>{ try{ await efiChamar('cancelar',id); await recarregarLanc(id); toast('Boleto cancelado.'); render(); }catch(e){ toast(e.message); } });
+  };
+  pinta();
+};
 function difTxt(l){
   if(l.valor_original==null) return '';
   const d=Math.round((Number(l.valor)-Number(l.valor_original))*100)/100; if(Math.abs(d)<0.005) return '';
@@ -624,7 +676,7 @@ function tabelaLanc(L){
     <td>${esc(nomeContaA(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeContaA(l.conta_destino_id)):''}</td>
     <td>${fdata(l.vencimento)}</td><td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transferência':st.t}</span></td>
     <td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td>
-    <td class="num no-print">${!l.pago?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}
+    <td class="num no-print">${btnBoleto(l)} ${!l.pago?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}
   </tbody></table>`;
 }
 
@@ -763,7 +815,7 @@ function tabelaHon(L){
   if(!L.length) return '<div class="empty">Nenhum honorário neste mês.</div>';
   L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data));
   return `<table><thead><tr><th>Vencimento</th><th>Cliente</th><th>Processo</th><th>Natureza</th><th>Descrição</th><th>Situação</th><th class="num">Valor</th><th></th></tr></thead><tbody>${L.map(l=>{const st=statusL(l); const p=byId(S.processos,l.processo_id);
-    return `<tr><td>${fdata(l.vencimento||l.data)}</td><td>${esc(nomeCli(l.cliente_id))}</td><td>${esc(p?.numero||'')}</td><td>${NAT[l.natureza_honorario]}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}</td><td><span class="pill ${st.cls}">${st.t}</span></td><td class="num">${brl(l.valor)}</td><td class="num">${!l.pago?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;}).join('')}</tbody></table>`;
+    return `<tr><td>${fdata(l.vencimento||l.data)}</td><td>${esc(nomeCli(l.cliente_id))}</td><td>${esc(p?.numero||'')}</td><td>${NAT[l.natureza_honorario]}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}</td><td><span class="pill ${st.cls}">${st.t}</span></td><td class="num">${brl(l.valor)}</td><td class="num">${btnBoleto(l)} ${!l.pago?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;}).join('')}</tbody></table>`;
 }
 
 /* ---------- CUSTAS ---------- */
@@ -1207,7 +1259,7 @@ window.formLanc = (id, pre={}) => {
 
   let tipo=l.tipo;
   const ajustar = () => {
-    const tr=tipo==='transferencia';
+    const tr=tipo==='transferencia'; $('#modalBox').dataset.tipo=tipo;
     $('#wDestino').classList.toggle('hidden',!tr); $('#wCat').classList.toggle('hidden',tr); $('#wVenc').classList.toggle('hidden',tr); $('#wPago').classList.toggle('hidden',tr);
     $('#lContaLbl').textContent = tr?'Conta de origem':'Conta';
     { const sel=$('#lConta').value||l.conta_id; $('#lConta').innerHTML='<option value="">—</option>'+(tr?optTodas(sel):optContas(sel)); }
@@ -1324,7 +1376,7 @@ window.baixar = id => {
 };
 
 /* ================= MODAL ================= */
-function abrirModal(html){ $('#modalBox').innerHTML=html; $('#modal').classList.remove('hidden'); const f=$('#modalBox').querySelector('input:not([type=checkbox]),select'); if(f) setTimeout(()=>f.focus(),30); }
+function abrirModal(html){ delete $('#modalBox').dataset.tipo; $('#modalBox').innerHTML=html; $('#modal').classList.remove('hidden'); const f=$('#modalBox').querySelector('input:not([type=checkbox]),select'); if(f) setTimeout(()=>f.focus(),30); }
 window.fecharModal = () => $('#modal').classList.add('hidden');
 $('#modal').addEventListener('mousedown', e => { if(e.target.id==='modal') fecharModal(); });
 document.addEventListener('keydown', e => { if(e.key==='Escape') fecharModal(); });
@@ -1337,6 +1389,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=13"></script>
+<script src="processos.js?v=14"></script>
 </body>
 </html>
