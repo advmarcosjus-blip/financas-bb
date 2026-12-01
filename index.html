@@ -6,6 +6,12 @@
 <title>Barbosa e Biondi Advogados</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <meta name="theme-color" content="#10284f">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="B&amp;B Advogados">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -173,6 +179,48 @@ details.ms[open] summary{border-color:var(--accent)}
   .g3,.g2{grid-template-columns:1fr}
   main{padding:16px}
 }
+#btnMenu,#menuBg{display:none}
+/* ===== CELULAR (até 700px). Nada aqui afeta telas maiores ===== */
+@media (max-width:700px){
+  body{font-size:15px}
+  #app{display:block}
+  aside{position:fixed;top:0;left:0;bottom:0;width:270px;height:100vh;z-index:60;transform:translateX(-105%);transition:transform .2s ease;box-shadow:4px 0 24px rgba(0,0,0,.25)}
+  body.menu-on aside{transform:none}
+  body.menu-on #menuBg{display:block;position:fixed;inset:0;background:rgba(10,15,25,.4);z-index:55}
+  #btnMenu{display:inline-flex;align-items:center;justify-content:center;font-size:20px;padding:4px 12px;min-height:40px}
+  main{padding:10px 10px 90px}
+  .topbar{gap:8px;margin-bottom:12px;position:sticky;top:0;z-index:20;background:var(--bg);padding:8px 0}
+  .topbar h2{font-size:17px;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar .btn.pri{padding:8px 12px}
+  .tag-escopo{display:none}
+  .periodo{order:5;width:100%;justify-content:center}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3,.g2{grid-template-columns:1fr}
+  .card{padding:12px}
+  .row{flex-wrap:wrap}
+  .btn{min-height:38px}
+  .btn.sm{min-height:34px;padding:6px 10px}
+  input,select,textarea{font-size:16px!important}
+  .tbl-wrap{max-height:none!important;overflow:visible!important}
+  /* tabelas viram cartões */
+  .card table, .card thead, .card tbody, .card tr, .card td{display:block;width:100%}
+  .card thead{display:none}
+  .card tr{border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:8px 10px;background:#fff}
+  .card td{border:0!important;padding:3px 0!important;text-align:left!important;white-space:normal!important}
+  .card td[data-l]:not([data-l=""])::before{content:attr(data-l);display:block;font-size:11.5px;color:var(--ink2);margin-bottom:1px}
+  .card td:empty{display:none}
+  .card td.num{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}
+  .card td.num[data-l]:not([data-l=""])::before{width:100%}
+  .card[style*="padding:0"]{padding:4px 8px!important}
+  /* janelas ocupam a tela toda */
+  #modal{padding:0;align-items:stretch}
+  .modal-box,.modal-box.largo,.modal-box.medio{max-width:none;min-height:100%;border-radius:0;padding:16px 14px 24px}
+  .fgrid,.modal-box.largo .fgrid{grid-template-columns:1fr!important}
+  .fgrid>*{grid-column:auto!important}
+  .modal-actions{position:sticky;bottom:0;background:inherit;padding-top:10px;flex-wrap:wrap}
+  .modal-actions .btn{flex:1 1 auto}
+  #toast{left:10px;right:10px;bottom:14px}
+}
 @media print{
   aside,.topbar .btn,.periodo button,.filters,.no-print{display:none!important}
   #app{display:block} body{background:#fff} .card{border:0;padding:0;margin-bottom:16px}
@@ -205,7 +253,7 @@ details.ms[open] summary{border-color:var(--accent)}
 </div>
 
 <!-- APP -->
-<div id="app" class="hidden">
+<div id="app" class="hidden"><div id="menuBg"></div>
   <aside>
     <div class="brand"><img src="simbolo.png" alt=""><div>Barbosa &amp; Biondi<small>Advogados</small></div></div>
     <div class="area-switch">
@@ -221,6 +269,7 @@ details.ms[open] summary{border-color:var(--accent)}
   </aside>
   <main>
     <div class="topbar">
+      <button class="btn" id="btnMenu" type="button" aria-label="Menu">☰</button>
       <h2 id="title"></h2>
       <span class="tag-escopo" id="tagEsc"></span>
       <div class="periodo" id="periodoBox">
@@ -318,6 +367,21 @@ function traduzErro(m){
   return m;
 }
 $('#logout').onclick = async () => { await sb.auth.signOut(); };
+/* ===== celular: menu ☰ e tabelas em cartões ===== */
+const ehCelular = () => matchMedia('(max-width:700px)').matches;
+$('#btnMenu').onclick = () => document.body.classList.toggle('menu-on');
+$('#menuBg').onclick = () => document.body.classList.remove('menu-on');
+document.querySelector('aside').addEventListener('click', e => { if(e.target.closest('nav a') || e.target.closest('.area-switch button') || e.target.closest('.escopo-switch button')) setTimeout(()=>document.body.classList.remove('menu-on'),50); });
+function rotularTabelas(){
+  if(!ehCelular()) return;
+  document.querySelectorAll('#view table, #modalBox table').forEach(t=>{
+    const ths=[...t.querySelectorAll('thead th')].map(th=>th.textContent.trim()); if(!ths.length) return;
+    t.querySelectorAll('tbody tr').forEach(tr=>{ let i=0; [...tr.children].forEach(td=>{ if(td.dataset.l===undefined) td.dataset.l=ths[i]||''; i+=Number(td.colSpan)||1; }); });
+  });
+}
+let _rotPend=false;
+new MutationObserver(()=>{ if(_rotPend||!ehCelular()) return; _rotPend=true; requestAnimationFrame(()=>{ _rotPend=false; rotularTabelas(); }); }).observe(document.body,{childList:true,subtree:true});
+if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 $('#lEsqueci').onclick = async e => {
   e.preventDefault(); const email=$('#lEmail').value.trim(); const er=$('#lErr');
   if(!/^\S+@\S+\.\S+$/.test(email)){ er.style.color=''; er.textContent='Digite seu e-mail no campo acima e clique de novo em "Esqueci minha senha".'; return; }
@@ -1519,6 +1583,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=38"></script>
+<script src="processos.js?v=39"></script>
 </body>
 </html>

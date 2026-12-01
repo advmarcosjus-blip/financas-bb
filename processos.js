@@ -653,7 +653,8 @@ window.formAndamento = (pid, id) => {
 const COR_EV = {prazo:'#d4a017', audiencia:'#c62828', impulso:'#b26b00', reuniao:'#1f5f8b', diligencia:'#00897b', outro:'#5f6670'};
 const DIAS_SEM = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const MESES_N = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
-Object.assign(AG, {modo: lsGet('fbb_ag_modo','mes'), ref: hoje(), busca:'', proc:''}, AG);
+const AG_KEY = matchMedia('(max-width:700px)').matches ? 'fbb_ag_modo_m' : 'fbb_ag_modo';
+Object.assign(AG, {modo: lsGet(AG_KEY, AG_KEY==='fbb_ag_modo_m'?'lista':'mes'), ref: hoje(), busca:'', proc:''}, AG);
 function agEventos(){
   let E=S.eventos.slice(); if(AG.tipo) E=E.filter(e=>e.tipo===AG.tipo);
   if(!AG.concluidos) E=E.filter(e=>!e.concluido);
@@ -668,7 +669,7 @@ const inicioSemana = iso => { const d=new Date(iso+'T12:00'); d.setDate(d.getDat
 window.agNav = dir => { const d=new Date(AG.ref+'T12:00');
   if(dir===0) AG.ref=hoje(); else if(AG.modo==='mes'){ d.setDate(1); d.setMonth(d.getMonth()+dir); AG.ref=isoDe(d); } else { d.setDate(d.getDate()+dir*(AG.modo==='semana'?7:1)); AG.ref=isoDe(d); }
   VIEWS.p_agenda(); };
-window.agModo = m => { AG.modo=m; lsSet('fbb_ag_modo',m); VIEWS.p_agenda(); };
+window.agModo = m => { AG.modo=m; lsSet(AG_KEY,m); VIEWS.p_agenda(); };
 window.agDia = iso => { AG.ref=iso; AG.modo='dia'; VIEWS.p_agenda(); };
 window.agNovo = iso => { if(pode('agenda','editar')) formEvento(null,{data:iso}); };
 VIEWS.p_agenda = () => {
