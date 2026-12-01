@@ -45,6 +45,18 @@ create table if not exists processos (
   created_at timestamptz not null default now()
 );
 
+create table if not exists favorecidos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  escopo text not null check (escopo in ('pessoal','escritorio')),
+  nome text not null,
+  documento text,
+  telefone text,
+  chave_pix text,
+  obs text,
+  created_at timestamptz not null default now()
+);
+
 create table if not exists lancamentos (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -61,6 +73,7 @@ create table if not exists lancamentos (
   categoria_id uuid references categorias on delete set null,
   cliente_id uuid references clientes on delete set null,
   processo_id uuid references processos on delete set null,
+  favorecido_id uuid references favorecidos on delete set null,
   natureza_honorario text check (natureza_honorario in ('contratual','exito','sucumbencia','consulta')),
   reembolsavel boolean not null default false,
   reembolsado boolean not null default false,
@@ -93,12 +106,13 @@ create table if not exists socios (
 create index if not exists lanc_user_escopo_data on lancamentos (user_id, escopo, data);
 create index if not exists lanc_venc on lancamentos (user_id, vencimento) where pago = false;
 create index if not exists lanc_grupo on lancamentos (grupo_id);
+create index if not exists lanc_fav on lancamentos (favorecido_id);
 
 -- Segurança: cada usuário só enxerga e altera os próprios registros
 do $$
 declare t text;
 begin
-  foreach t in array array['contas','categorias','clientes','processos','lancamentos','metas','socios'] loop
+  foreach t in array array['contas','categorias','clientes','processos','favorecidos','lancamentos','metas','socios'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists dono on %I', t);
     execute format('create policy dono on %I for all using (user_id = auth.uid()) with check (user_id = auth.uid())', t);

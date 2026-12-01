@@ -200,8 +200,8 @@ function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 const S = {
   user:null, escopo: lsGet('fbb_escopo','pessoal'), view:'painel',
   mes: hoje().slice(0,7),
-  contas:[], categorias:[], clientes:[], processos:[], socios:[], metas:[], lanc:[],
-  filtro:{tipo:'', cat:'', conta:'', status:'', busca:''}
+  contas:[], categorias:[], clientes:[], processos:[], socios:[], metas:[], favorecidos:[], lanc:[],
+  filtro:{tipo:'', cat:'', conta:'', status:'', busca:'', fav:'', ref:'data'}
 };
 
 const NAV = [
@@ -217,6 +217,7 @@ const NAV = [
   {id:'socios', t:'Divisão entre sócios', only:'escritorio'},
   {id:'clientes', t:'Clientes e processos', only:'escritorio'},
   {sep:'Gestão'},
+  {id:'favorecidos', t:'Favorecidos'},
   {id:'relatorios', t:'Relatórios (DRE)'},
   {id:'cadastros', t:'Contas e categorias'},
 ];
@@ -265,16 +266,17 @@ async function iniciar(){
 /* ================= DADOS ================= */
 async function q(p){ const r = await p; if(r.error){ toast('Erro: '+r.error.message); throw r.error; } return r.data; }
 async function carregar(){
-  const [c,cat,cl,pr,so,me,la] = await Promise.all([
+  const [c,cat,cl,pr,so,me,fv,la] = await Promise.all([
     q(sb.from('contas').select('*').order('nome')),
     q(sb.from('categorias').select('*').order('nome')),
     q(sb.from('clientes').select('*').order('nome')),
     q(sb.from('processos').select('*').order('numero')),
     q(sb.from('socios').select('*').order('nome')),
     q(sb.from('metas').select('*').order('prazo')),
+    q(sb.from('favorecidos').select('*').order('nome')),
     carregarLanc()
   ]);
-  Object.assign(S,{contas:c,categorias:cat,clientes:cl,processos:pr,socios:so,metas:me,lanc:la});
+  Object.assign(S,{contas:c,categorias:cat,clientes:cl,processos:pr,socios:so,metas:me,favorecidos:fv,lanc:la});
 }
 async function carregarLanc(){
   let out=[], from=0;
@@ -301,6 +303,9 @@ const byId = (arr,id) => arr.find(x=>x.id===id);
 const nomeCat = id => byId(S.categorias,id)?.nome || 'Sem categoria';
 const nomeConta = id => byId(S.contas,id)?.nome || '';
 const nomeCli = id => byId(S.clientes,id)?.nome || '';
+const nomeFav = id => byId(S.favorecidos,id)?.nome || '';
+const favsE = () => S.favorecidos.filter(f=>f.escopo===S.escopo).sort((a,b)=>a.nome.localeCompare(b.nome));
+const dataValida = d => !!d && d >= '2000-01-01' && d <= '2100-12-31';
 
 function saldoConta(c){
   let s = Number(c.saldo_inicial)||0;
@@ -343,11 +348,11 @@ function render(){
   $('#tagEsc').textContent = S.escopo==='pessoal'?'Pessoal':'Escritório';
   const [y,m] = S.mes.split('-').map(Number);
   $('#pLabel').textContent = MESES[m-1]+' '+y;
-  $('#periodoBox').classList.toggle('hidden', ['cadastros','clientes','metas','pendentes','custas'].includes(S.view));
+  $('#periodoBox').classList.toggle('hidden', ['cadastros','clientes','metas','pendentes','custas','favorecidos'].includes(S.view));
   destruirGraficos();
   VIEWS[S.view]();
 }
-document.querySelector('.escopo-switch').onclick = e => { const b=e.target.closest('button'); if(!b) return; S.escopo=b.dataset.esc; lsSet('fbb_escopo',S.escopo); S.filtro={tipo:'',cat:'',conta:'',status:'',busca:''}; render(); };
+document.querySelector('.escopo-switch').onclick = e => { const b=e.target.closest('button'); if(!b) return; S.escopo=b.dataset.esc; lsSet('fbb_escopo',S.escopo); S.filtro={tipo:'',cat:'',conta:'',status:'',busca:'',fav:'',ref:S.filtro.ref}; render(); };
 $('#nav').onclick = e => { const a=e.target.closest('a[data-v]'); if(!a) return; S.view=a.dataset.v; render(); window.scrollTo(0,0); };
 $('#pPrev').onclick = () => { S.mes = ym(addMeses(S.mes+'-01',-1)); render(); };
 $('#pNext').onclick = () => { S.mes = ym(addMeses(S.mes+'-01',1)); render(); };
@@ -419,20 +424,23 @@ function optsBar(){
 }
 function itemPend(l){
   const st=statusL(l);
-  return `<div class="list-item"><span class="pill ${st.cls}">${st.t}</span><span class="grow">${esc(l.descricao)}<br><span class="muted">${fdata(l.vencimento||l.data)}${l.cliente_id?' · '+esc(nomeCli(l.cliente_id)):''}</span></span><b>${brl(l.valor)}</b><button class="btn sm" onclick="baixar('${l.id}')">Baixar</button></div>`;
+  return `<div class="list-item"><span class="pill ${st.cls}">${st.t}</span><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}<br><span class="muted">${fdata(l.vencimento||l.data)}${l.favorecido_id?' · '+esc(nomeFav(l.favorecido_id)):''}${l.cliente_id?' · '+esc(nomeCli(l.cliente_id)):''}</span></span><b>${brl(l.valor)}</b><button class="btn sm" onclick="baixar('${l.id}')">Baixar</button><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></div>`;
 }
 const tipoContaNome = t => ({corrente:'Conta corrente',poupanca:'Poupança',carteira:'Dinheiro',investimento:'Investimento',cartao:'Cartão de crédito'}[t]||t);
 
 /* ---------- LANÇAMENTOS ---------- */
 VIEWS.lancamentos = () => {
   const f=S.filtro;
-  let L = lancE().filter(l=>ym(l.data)===S.mes);
+  const refD = l => f.ref==='venc' ? (l.vencimento||l.data) : l.data;
+  let L = lancE().filter(l=>ym(refD(l))===S.mes);
+  if(f.fav) L=L.filter(l=>l.favorecido_id===f.fav);
   if(f.tipo) L=L.filter(l=>l.tipo===f.tipo);
   if(f.cat) L=L.filter(l=>l.categoria_id===f.cat);
   if(f.conta) L=L.filter(l=>l.conta_id===f.conta||l.conta_destino_id===f.conta);
   if(f.status==='pago') L=L.filter(l=>l.pago); if(f.status==='aberto') L=L.filter(l=>!l.pago);
-  if(f.busca){ const b=f.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+(l.obs||'')+' '+nomeCli(l.cliente_id)).toLowerCase().includes(b)); }
-  L.sort((a,b)=>b.data.localeCompare(a.data));
+  if(f.busca){ const b=f.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+(l.obs||'')+' '+nomeCli(l.cliente_id)+' '+nomeFav(l.favorecido_id)).toLowerCase().includes(b)); }
+  L.sort((a,b)=>refD(b).localeCompare(refD(a)));
+  const forasMes = lancE().filter(l=>!dataValida(l.data)||(l.vencimento&&!dataValida(l.vencimento)));
   const tot = t=>L.filter(l=>l.tipo===t).reduce((s,l)=>s+Number(l.valor),0);
   $('#view').innerHTML = `
   <div class="filters">
@@ -441,24 +449,27 @@ VIEWS.lancamentos = () => {
     <select id="fCat"><option value="">Todas as categorias</option>${catsE().map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
     <select id="fConta"><option value="">Todas as contas</option>${contasE().map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
     <select id="fStatus"><option value="">Qualquer situação</option><option value="pago">Pagos / recebidos</option><option value="aberto">Em aberto</option></select>
+    <select id="fFav"><option value="">Todos os favorecidos</option>${favsE().map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
+    <select id="fRef" title="Qual data define o mês"><option value="data">Mês pela data</option><option value="venc">Mês pelo vencimento</option></select>
     <span class="grow"></span>
     <button class="btn" onclick="exportarExcel()">Exportar Excel</button>
     <button class="btn" onclick="window.print()">PDF / imprimir</button>
   </div>
+  ${forasMes.length?`<div class="card" style="border-color:#f3c1c1;margin-bottom:14px"><h3 class="neg">${forasMes.length} lançamento(s) com data fora do normal (antes de 2000)</h3>${forasMes.map(l=>`<div class="list-item"><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}<br><span class="muted">data ${fdata(l.data)} · vencimento ${fdata(l.vencimento)}</span></span><b>${brl(l.valor)}</b><button class="btn sm pri" onclick="formLanc('${l.id}')">Corrigir</button></div>`).join('')}</div>`:''}
   <div class="grid g3" style="margin-bottom:14px">
     <div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(tot('receita'))}</div></div>
     <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(tot('despesa'))}</div></div>
     <div class="card kpi"><div class="lbl">Saldo</div><div class="val ${tot('receita')-tot('despesa')<0?'neg':'pos'}">${brl(tot('receita')-tot('despesa'))}</div></div>
   </div>
   <div class="card" style="padding:0"><div class="tbl-wrap">${tabelaLanc(L)}</div></div>`;
-  ['Tipo','Cat','Conta','Status'].forEach(k=>{ const el=$('#f'+k); el.value=f[k.toLowerCase()==='cat'?'cat':k.toLowerCase()]; el.onchange=()=>{ f[k==='Cat'?'cat':k.toLowerCase()]=el.value; VIEWS.lancamentos(); }; });
+  ['Tipo','Cat','Conta','Status','Fav','Ref'].forEach(k=>{ const key=k.toLowerCase(); const el=$('#f'+k); el.value=f[key]||(key==='ref'?'data':''); el.onchange=()=>{ f[key]=el.value; VIEWS.lancamentos(); }; });
   const fb=$('#fBusca'); fb.oninput=()=>{ f.busca=fb.value; clearTimeout(fb._t); fb._t=setTimeout(()=>{ VIEWS.lancamentos(); const n=$('#fBusca'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
 };
 function tabelaLanc(L){
   if(!L.length) return '<div class="empty">Nenhum lançamento.</div>';
-  return `<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Conta</th><th>Vencimento</th><th>Situação</th><th class="num">Valor</th><th class="no-print"></th></tr></thead><tbody>
+  return `<table><thead><tr><th>Data</th><th>Descrição</th><th>Favorecido</th><th>Categoria</th><th>Conta</th><th>Vencimento</th><th>Situação</th><th class="num">Valor</th><th class="no-print"></th></tr></thead><tbody>
   ${L.map(l=>{ const st=statusL(l); const sinal=l.tipo==='receita'?'':l.tipo==='despesa'?'−':'⇄ ';
-    return `<tr><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}${l.cliente_id?`<br><span class="muted">${esc(nomeCli(l.cliente_id))}</span>`:''}</td>
+    return `<tr style="cursor:pointer" ondblclick="formLanc('${l.id}')"><td>${fdata(l.data)}</td><td><a style="cursor:pointer;color:inherit" onclick="formLanc('${l.id}')">${esc(l.descricao)}</a>${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}${l.cliente_id?`<br><span class="muted">${esc(nomeCli(l.cliente_id))}</span>`:''}</td><td>${esc(nomeFav(l.favorecido_id))}</td>
     <td>${l.tipo==='transferencia'?'<span class="muted">Transferência</span>':esc(nomeCat(l.categoria_id))}</td>
     <td>${esc(nomeConta(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeConta(l.conta_destino_id)):''}</td>
     <td>${fdata(l.vencimento)}</td><td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transferência':st.t}</span></td>
@@ -705,6 +716,31 @@ window.formCliente = id => {
   if(id) $('#cDel').onclick=()=>confirmar('Excluir este cliente e seus processos? Os lançamentos continuam, sem o vínculo.',async()=>{ await q(sb.from('clientes').delete().eq('id',id)); S.clientes=S.clientes.filter(x=>x.id!==id); S.processos=S.processos.filter(p=>p.cliente_id!==id); S.lanc.forEach(l=>{ if(l.cliente_id===id){l.cliente_id=null;l.processo_id=null;} }); render(); });
 };
 
+/* ---------- FAVORECIDOS ---------- */
+VIEWS.favorecidos = () => {
+  const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  $('#view').innerHTML = `<div class="filters"><input id="fvBusca" placeholder="Buscar..." style="min-width:240px"><span class="grow"></span><button class="btn pri" onclick="formFav()">+ Novo favorecido</button></div>
+  <div class="card" style="padding:0"><div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>Contato</th><th>Chave Pix</th><th class="num">Pago a ele</th><th class="num">Recebido dele</th><th class="num">Em aberto</th><th></th></tr></thead><tbody id="fvBody"></tbody></table></div></div>`;
+  const pintar=()=>{ const b=($('#fvBusca').value||'').toLowerCase();
+    $('#fvBody').innerHTML = favsE().filter(f=>f.nome.toLowerCase().includes(b)).map(f=>{ const L=S.lanc.filter(l=>l.favorecido_id===f.id);
+      return `<tr><td><b>${esc(f.nome)}</b>${f.documento?`<br><span class="muted">${esc(f.documento)}</span>`:''}</td><td>${esc(f.telefone||'')}</td><td>${esc(f.chave_pix||'')}</td><td class="num">${brl(sum(L.filter(l=>l.tipo==='despesa'&&l.pago)))}</td><td class="num">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</td><td class="num">${brl(sum(L.filter(l=>!l.pago&&l.tipo!=='transferencia')))}</td><td class="num"><button class="btn sm" onclick="S.filtro.fav='${f.id}';S.view='lancamentos';render()">Lançamentos</button> <button class="btn sm" onclick="formFav('${f.id}')">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">Nenhum favorecido. Eles também são cadastrados automaticamente ao digitar um nome novo no lançamento.</td></tr>'; };
+  $('#fvBusca').oninput=pintar; pintar();
+};
+window.formFav = id => {
+  const f = id?byId(S.favorecidos,id):{nome:'',documento:'',telefone:'',chave_pix:'',obs:''};
+  abrirModal(`<h3>${id?'Editar':'Novo'} favorecido</h3>
+  <div class="fgrid"><label class="f s2"><span>Nome</span><input id="fvNome" value="${esc(f.nome)}"></label>
+  <label class="f"><span>CPF / CNPJ</span><input id="fvDoc" value="${esc(f.documento||'')}"></label>
+  <label class="f"><span>Telefone</span><input id="fvTel" value="${esc(f.telefone||'')}"></label>
+  <label class="f s2"><span>Chave Pix / dados bancários</span><input id="fvPix" value="${esc(f.chave_pix||'')}"></label>
+  <label class="f s2"><span>Observações</span><textarea id="fvObs" rows="2">${esc(f.obs||'')}</textarea></label></div>
+  <div class="modal-actions">${id?'<button class="btn danger" id="fvDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="fvOk">Salvar</button></div>`);
+  $('#fvOk').onclick=async()=>{ const row={escopo:S.escopo,nome:$('#fvNome').value.trim(),documento:$('#fvDoc').value.trim()||null,telefone:$('#fvTel').value.trim()||null,chave_pix:$('#fvPix').value.trim()||null,obs:$('#fvObs').value.trim()||null};
+    if(!row.nome){toast('Informe o nome.');return;}
+    if(id){ await q(sb.from('favorecidos').update(row).eq('id',id)); Object.assign(f,row);} else { const d=await q(sb.from('favorecidos').insert(row).select()); S.favorecidos.push(...d);} fecharModal(); render(); };
+  if(id) $('#fvDel').onclick=()=>confirmar('Excluir este favorecido? Os lançamentos continuam, sem o vínculo.',async()=>{ await q(sb.from('favorecidos').delete().eq('id',id)); S.favorecidos=S.favorecidos.filter(x=>x.id!==id); S.lanc.forEach(l=>{ if(l.favorecido_id===id) l.favorecido_id=null; }); render(); });
+};
+
 /* ---------- RELATÓRIOS ---------- */
 let relPer='mes', relRegime='competencia';
 VIEWS.relatorios = () => {
@@ -732,7 +768,7 @@ VIEWS.relatorios = () => {
 window.exportarDRE = () => { const wb=XLSX.utils.table_to_book($('#tblDRE'),{raw:false}); XLSX.writeFile(wb,`DRE_${S.escopo}_${relPer==='mes'?S.mes:S.mes.slice(0,4)}.xlsx`); };
 window.exportarExcel = () => {
   const L = lancE().filter(l=>ym(l.data)===S.mes).sort((a,b)=>a.data.localeCompare(b.data));
-  const rows = L.map(l=>({Data:fdata(l.data),Tipo:l.tipo,Descrição:l.descricao,Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Cliente:nomeCli(l.cliente_id),Vencimento:fdata(l.vencimento),Situação:l.pago?'Pago':'Em aberto','Data pagamento':fdata(l.data_pagamento),Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),Observações:l.obs||''}));
+  const rows = L.map(l=>({Data:fdata(l.data),Tipo:l.tipo,Descrição:l.descricao,Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Favorecido:nomeFav(l.favorecido_id),Cliente:nomeCli(l.cliente_id),Vencimento:fdata(l.vencimento),Situação:l.pago?'Pago':'Em aberto','Data pagamento':fdata(l.data_pagamento),Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),Observações:l.obs||''}));
   const ws=XLSX.utils.json_to_sheet(rows); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Lançamentos'); XLSX.writeFile(wb,`lancamentos_${S.escopo}_${S.mes}.xlsx`);
 };
 
@@ -786,12 +822,13 @@ window.formLanc = (id, pre={}) => {
   <div class="seg" style="margin-bottom:14px" id="lTipoSeg">${['despesa','receita','transferencia'].map(t=>`<button data-t="${t}" class="${l.tipo===t?'on':''}">${{despesa:'Despesa',receita:'Receita',transferencia:'Transferência'}[t]}</button>`).join('')}</div>
   <div class="fgrid">
     <label class="f s2"><span>Descrição</span><input id="lDesc" value="${esc(ed&&ed.total_parcelas>1?ed.descricao:l.descricao)}" placeholder="Ex.: Aluguel, honorários iniciais..."></label>
+    <label class="f s2" id="wFav"><span id="lFavLbl">Favorecido</span><input id="lFav" list="dlFav" autocomplete="off" value="${esc(nomeFav(l.favorecido_id))}" placeholder="Digite o nome; se for novo, será cadastrado"><datalist id="dlFav">${favsE().map(f=>`<option value="${esc(f.nome)}">`).join('')}</datalist></label>
     <label class="f"><span>Valor (R$)</span><input id="lValor" type="number" step="0.01" min="0" value="${l.valor}"></label>
-    <label class="f"><span id="lDataLbl">Data</span><input id="lData" type="date" value="${l.data}"></label>
+    <label class="f"><span id="lDataLbl">Data</span><input id="lData" type="date" min="2000-01-01" max="2100-12-31" value="${l.data}"></label>
     <label class="f"><span id="lContaLbl">Conta</span><select id="lConta"><option value="">—</option>${optContas(l.conta_id)}</select></label>
     <label class="f" id="wDestino"><span>Conta de destino</span><select id="lDestino"><option value="">—</option>${optContas(l.conta_destino_id)}</select></label>
     <label class="f" id="wCat"><span>Categoria</span><select id="lCat"></select></label>
-    <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" value="${l.vencimento||''}"></label>
+    <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" min="2000-01-01" max="2100-12-31" value="${l.vencimento||''}"></label>
     <label class="chk s2" id="wPago"><input type="checkbox" id="lPago" ${l.pago?'checked':''}> <span id="lPagoLbl">Já foi pago</span></label>
     ${isEsc?`
     <label class="f" id="wCli"><span>Cliente</span><select id="lCli"><option value="">—</option>${S.clientes.map(c=>`<option value="${c.id}" ${c.id===l.cliente_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
@@ -802,7 +839,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f hidden" id="wN"><span id="lNLbl">Nº de parcelas</span><input id="lN" type="number" min="2" max="120" value="2"></label>`:''}
     <label class="f s2"><span>Observações</span><textarea id="lObs" rows="2">${esc(l.obs&&!l.obs.startsWith('fatura:')?l.obs:'')}</textarea></label>
   </div>
-  ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, categoria e conta às parcelas seguintes</label>`:''}
+  ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, favorecido, categoria e conta às parcelas seguintes (${ed.parcela}/${ed.total_parcelas})</label>`:''}
   <div class="err" id="lErr2"></div>
   <div class="modal-actions">${ed?'<button class="btn danger" id="lDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="lOk">Salvar</button></div>`);
 
@@ -812,6 +849,7 @@ window.formLanc = (id, pre={}) => {
     $('#wDestino').classList.toggle('hidden',!tr); $('#wCat').classList.toggle('hidden',tr); $('#wVenc').classList.toggle('hidden',tr); $('#wPago').classList.toggle('hidden',tr);
     $('#lContaLbl').textContent = tr?'Conta de origem':'Conta';
     $('#lPagoLbl').textContent = tipo==='receita'?'Já foi recebido':'Já foi pago';
+    $('#wFav').classList.toggle('hidden',tr); $('#lFavLbl').textContent = tipo==='receita'?'Recebido de':'Pago a';
     const cat=$('#lCat').value||l.categoria_id;
     $('#lCat').innerHTML='<option value="">Sem categoria</option>'+catsE(tipo==='transferencia'?null:tipo).map(c=>`<option value="${c.id}" ${c.id===cat?'selected':''}>${esc(c.nome)}</option>`).join('');
     if(isEsc){ $('#wNat').classList.toggle('hidden',tipo!=='receita'); $('#wReemb').classList.toggle('hidden',tipo!=='despesa'); $('#wCli').classList.toggle('hidden',tr); $('#wProc').classList.toggle('hidden',tr); }
@@ -832,6 +870,10 @@ window.formLanc = (id, pre={}) => {
   $('#lOk').onclick = async () => {
     const desc=$('#lDesc').value.trim(), valor=Number($('#lValor').value), data=$('#lData').value;
     if(!desc||!(valor>0)||!data){ $('#lErr2').textContent='Preencha descrição, valor e data.'; return; }
+    if(!dataValida(data)){ $('#lErr2').textContent='Data inválida ('+fdata(data)+'). Confira o ano.'; return; }
+    const vDig=$('#lVenc').value; if(tipo!=='transferencia' && vDig && !dataValida(vDig)){ $('#lErr2').textContent='Vencimento inválido ('+fdata(vDig)+'). Confira o ano.'; return; }
+    let favId=null; const favNome=tipo==='transferencia'?'':$('#lFav').value.trim();
+    if(favNome){ const ex=favsE().find(f=>f.nome.toLowerCase()===favNome.toLowerCase()); if(ex) favId=ex.id; else { const d=await q(sb.from('favorecidos').insert({escopo:S.escopo,nome:favNome}).select()); S.favorecidos.push(d[0]); favId=d[0].id; } }
     const conta=$('#lConta').value||null, cartao=byId(S.contas,conta);
     const ehCartao = cartao?.tipo==='cartao' && tipo!=='transferencia';
     if(tipo==='transferencia' && (!conta || !$('#lDestino').value || conta===$('#lDestino').value)){ $('#lErr2').textContent='Escolha contas de origem e destino diferentes.'; return; }
@@ -841,13 +883,13 @@ window.formLanc = (id, pre={}) => {
       conta_id:conta,conta_destino_id:tipo==='transferencia'?$('#lDestino').value:null,categoria_id:tipo==='transferencia'?null:($('#lCat').value||null),
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
-      obs:$('#lObs').value.trim()||null};
+      favorecido_id:favId, obs:$('#lObs').value.trim()||null};
     if(ed){
       if(ed.obs&&ed.obs.startsWith('fatura:')) base.obs=ed.obs;
       await q(sb.from('lancamentos').update(base).eq('id',ed.id)); Object.assign(ed,base);
       if(ed.grupo_id && $('#lGrupo')?.checked){
         const seguintes=S.lanc.filter(x=>x.grupo_id===ed.grupo_id && x.parcela>ed.parcela);
-        const upd={descricao:desc,valor,categoria_id:base.categoria_id,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario};
+        const upd={descricao:desc,valor,categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario};
         if(seguintes.length){ await q(sb.from('lancamentos').update(upd).in('id',seguintes.map(x=>x.id))); seguintes.forEach(x=>Object.assign(x,upd)); }
       }
     } else {
