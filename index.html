@@ -113,6 +113,13 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:2px soli
 .seg button{border:0;background:none;padding:6px 12px;cursor:pointer}
 .seg button.on{background:var(--accent);color:#fff}
 
+details.ms{position:relative}
+details.ms summary{list-style:none;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);cursor:pointer;white-space:nowrap}
+details.ms summary::-webkit-details-marker{display:none}
+details.ms[open] summary{border-color:var(--accent)}
+.ms-box{position:absolute;z-index:20;top:calc(100% + 4px);left:0;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:8px;min-width:240px;max-height:320px;overflow:auto}
+.ms-box input[placeholder]{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px}
+.ms-box label{display:flex;gap:8px;align-items:center;padding:4px 2px;cursor:pointer;font-size:13px}
 @media (max-width:900px){
   #app{grid-template-columns:1fr}
   aside{position:static;height:auto}
@@ -218,7 +225,7 @@ const NAV = [
   {id:'clientes', t:'Clientes e processos', only:'escritorio'},
   {sep:'Gestão'},
   {id:'favorecidos', t:'Favorecidos'},
-  {id:'relatorios', t:'Relatórios (DRE)'},
+  {id:'relatorios', t:'Relatórios'},
   {id:'cadastros', t:'Contas e categorias'},
 ];
 
@@ -348,7 +355,7 @@ function render(){
   $('#tagEsc').textContent = S.escopo==='pessoal'?'Pessoal':'Escritório';
   const [y,m] = S.mes.split('-').map(Number);
   $('#pLabel').textContent = MESES[m-1]+' '+y;
-  $('#periodoBox').classList.toggle('hidden', ['cadastros','clientes','metas','pendentes','custas','favorecidos'].includes(S.view));
+  $('#periodoBox').classList.toggle('hidden', ['cadastros','clientes','metas','pendentes','custas','favorecidos'].includes(S.view) || (S.view==='relatorios' && !['mes','mesant','tri','sem','ano','12m'].includes(RF.preset)));
   destruirGraficos();
   VIEWS[S.view]();
 }
@@ -748,30 +755,206 @@ window.formFav = id => {
 };
 
 /* ---------- RELATÓRIOS ---------- */
-let relPer='mes', relRegime='competencia';
-VIEWS.relatorios = () => {
-  const ano=S.mes.slice(0,4);
-  const dataRef = l => relRegime==='caixa' ? (l.pago?(l.data_pagamento||l.data):null) : l.data;
-  const noPer = d => d && (relPer==='mes'?ym(d)===S.mes:d.slice(0,4)===ano);
-  const L = lancE().filter(l=>l.tipo!=='transferencia' && noPer(dataRef(l)));
-  const agrupar = tipo => { const o={}; L.filter(l=>l.tipo===tipo).forEach(l=>{ const k=nomeCat(l.categoria_id); o[k]=(o[k]||0)+Number(l.valor); }); return Object.entries(o).sort((a,b)=>b[1]-a[1]); };
-  const R=agrupar('receita'), D=agrupar('despesa'); const tR=R.reduce((s,x)=>s+x[1],0), tD=D.reduce((s,x)=>s+x[1],0);
-  const linhas=(arr,tot)=>arr.map(([k,v])=>`<tr><td style="padding-left:24px">${esc(k)}</td><td class="num">${brl(v)}</td><td class="num muted">${tot?(v/tot*100).toFixed(1)+'%':''}</td></tr>`).join('');
-  const perTxt = relPer==='mes' ? MESES[+S.mes.slice(5)-1]+' de '+ano : 'ano de '+ano;
-  $('#view').innerHTML = `
-  <div class="filters">
-    <div class="seg"><button class="${relPer==='mes'?'on':''}" onclick="relPer='mes';VIEWS.relatorios()">Mês</button><button class="${relPer==='ano'?'on':''}" onclick="relPer='ano';VIEWS.relatorios()">Ano ${ano}</button></div>
-    <div class="seg"><button class="${relRegime==='competencia'?'on':''}" onclick="relRegime='competencia';VIEWS.relatorios()">Competência</button><button class="${relRegime==='caixa'?'on':''}" onclick="relRegime='caixa';VIEWS.relatorios()">Caixa</button></div>
-    <span class="grow"></span><button class="btn" onclick="exportarDRE()">Exportar Excel</button><button class="btn" onclick="window.print()">PDF / imprimir</button>
-  </div>
-  <div class="card"><h3>Demonstrativo de resultado · ${S.escopo==='pessoal'?'Pessoal':'Escritório'} · ${perTxt} · regime de ${relRegime==='caixa'?'caixa':'competência'}</h3>
-  <table id="tblDRE"><thead><tr><th>Conta</th><th class="num">Valor</th><th class="num">%</th></tr></thead><tbody>
-    <tr><td><b>Receitas</b></td><td class="num"><b>${brl(tR)}</b></td><td></td></tr>${linhas(R,tR)}
-    <tr><td><b>Despesas</b></td><td class="num"><b>${brl(tD)}</b></td><td></td></tr>${linhas(D,tD)}
-    <tr><td><b>Resultado</b></td><td class="num ${tR-tD<0?'neg':'pos'}"><b>${brl(tR-tD)}</b></td><td class="num muted">${tR?((tR-tD)/tR*100).toFixed(1)+'% das receitas':''}</td></tr>
-  </tbody></table></div>`;
+const RF = { preset:'mes', de:'', ate:'', regime:'competencia', escopo:'atual', tipo:'', sit:'', cats:[], contas:[], favs:[], clis:[], nat:'', busca:'', agrupar:'categoria', transf:false, ordem:'data' };
+function periodoPreset(p){
+  const h=hoje(), m=S.mes, y=m.slice(0,4), fimMes=x=>{ const [a,b]=x.split('-').map(Number); return x+'-'+String(new Date(a,b,0).getDate()).padStart(2,'0'); };
+  switch(p){
+    case 'mes': return [m+'-01', fimMes(m)];
+    case 'mesant': { const a=ym(addMeses(m+'-01',-1)); return [a+'-01', fimMes(a)]; }
+    case 'tri': { const q=Math.floor((+m.slice(5)-1)/3)*3+1, ini=y+'-'+String(q).padStart(2,'0'); return [ini+'-01', fimMes(ym(addMeses(ini+'-01',2)))]; }
+    case 'sem': { const ini=+m.slice(5)<=6?y+'-01':y+'-07'; return [ini+'-01', fimMes(ym(addMeses(ini+'-01',5)))]; }
+    case 'ano': return [y+'-01-01', y+'-12-31'];
+    case '12m': return [ym(addMeses(m+'-01',-11))+'-01', fimMes(m)];
+    case 'tudo': return ['2000-01-01','2100-12-31'];
+    default: return [RF.de||m+'-01', RF.ate||fimMes(m)];
+  }
+}
+const SIT = {pago:'Pagos / recebidos', aberto:'Em aberto', vencido:'Vencidos', acrescimo:'Pagos com acréscimo', desconto:'Pagos a menor'};
+const AGR = {categoria:'Categoria', favorecido:'Favorecido / pagador', cliente:'Cliente', conta:'Conta', mes:'Mês', tipo:'Tipo', situacao:'Situação', natureza:'Natureza do honorário', escopo:'Pessoal x Escritório', dre:'DRE (receitas e despesas por categoria)'};
+function relDados(){
+  const [de,ate]=periodoPreset(RF.preset); RF.de=de; RF.ate=ate;
+  const ref = l => RF.regime==='caixa' ? (l.pago?(l.data_pagamento||l.data):null) : RF.regime==='vencimento' ? (l.vencimento||l.data) : l.data;
+  const escs = RF.escopo==='ambos' ? ['pessoal','escritorio'] : [S.escopo];
+  let L = S.lanc.filter(l=>escs.includes(l.escopo));
+  if(!RF.transf) L=L.filter(l=>l.tipo!=='transferencia');
+  L = L.filter(l=>{ const d=ref(l); return d && d>=de && d<=ate; });
+  if(RF.tipo) L=L.filter(l=>l.tipo===RF.tipo);
+  if(RF.sit==='pago') L=L.filter(l=>l.pago);
+  if(RF.sit==='aberto') L=L.filter(l=>!l.pago);
+  if(RF.sit==='vencido') L=L.filter(l=>!l.pago && (l.vencimento||l.data)<hoje());
+  if(RF.sit==='acrescimo') L=L.filter(l=>l.valor_original!=null && Number(l.valor)>Number(l.valor_original));
+  if(RF.sit==='desconto') L=L.filter(l=>l.valor_original!=null && Number(l.valor)<Number(l.valor_original));
+  if(RF.cats.length) L=L.filter(l=>RF.cats.includes(l.categoria_id||'∅'));
+  if(RF.contas.length) L=L.filter(l=>RF.contas.includes(l.conta_id||'∅')||RF.contas.includes(l.conta_destino_id));
+  if(RF.favs.length) L=L.filter(l=>RF.favs.includes(l.favorecido_id||'∅'));
+  if(RF.clis.length) L=L.filter(l=>RF.clis.includes(l.cliente_id||'∅'));
+  if(RF.nat) L=L.filter(l=>RF.nat==='∅' ? !l.natureza_honorario : l.natureza_honorario===RF.nat);
+  if(RF.busca){ const b=RF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+(l.obs||'')+' '+nomeFav(l.favorecido_id)+' '+nomeCli(l.cliente_id)+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)); }
+  const o = RF.ordem;
+  L.sort((a,b)=> o==='valor' ? Number(b.valor)-Number(a.valor) : o==='desc' ? a.descricao.localeCompare(b.descricao) : (ref(a)||'').localeCompare(ref(b)||''));
+  return {L, ref, de, ate, escs};
+}
+function chaveGrupo(l, ref){
+  switch(RF.agrupar){
+    case 'favorecido': return [l.favorecido_id||'∅', nomeFav(l.favorecido_id)||'Sem favorecido'];
+    case 'cliente': return [l.cliente_id||'∅', nomeCli(l.cliente_id)||'Sem cliente'];
+    case 'conta': return [l.conta_id||'∅', nomeConta(l.conta_id)||'Sem conta'];
+    case 'mes': { const m=ym(ref(l)); return [m, MESES[+m.slice(5)-1]+' '+m.slice(0,4)]; }
+    case 'tipo': return [l.tipo, {receita:'Receitas',despesa:'Despesas',transferencia:'Transferências'}[l.tipo]];
+    case 'situacao': { const s=statusL(l); return [s.t, s.t]; }
+    case 'natureza': return [l.natureza_honorario||'∅', NAT[l.natureza_honorario]||'Não é honorário'];
+    case 'escopo': return [l.escopo, l.escopo==='pessoal'?'Pessoal':'Escritório'];
+    default: return [l.categoria_id||'∅', l.tipo==='transferencia'?'Transferências':nomeCat(l.categoria_id)];
+  }
+}
+function multiSel(key, rotulo, opts){
+  const sel=RF[key];
+  return `<details class="ms"><summary>${rotulo}${sel.length?` <b>(${sel.length})</b>`:''}</summary><div class="ms-box">
+    <input placeholder="Filtrar..." oninput="this.parentElement.querySelectorAll('label').forEach(x=>x.style.display=x.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">
+    ${opts.map(([v,t])=>`<label><input type="checkbox" value="${v}" ${sel.includes(v)?'checked':''} onchange="msToggle('${key}','${v}',this.checked)"> ${esc(t)}</label>`).join('')}
+    ${sel.length?`<button class="btn sm" style="margin-top:6px" onclick="RF['${key}']=[];VIEWS.relatorios()">Limpar</button>`:''}</div></details>`;
+}
+window.msToggle=(k,v,on)=>{ RF[k]=on?[...new Set([...RF[k],v])]:RF[k].filter(x=>x!==v); relAtualizar(); };
+let relTimer; function relAtualizar(){ clearTimeout(relTimer); relTimer=setTimeout(()=>{ const abertos=[...document.querySelectorAll('details.ms')].map(d=>d.open); VIEWS.relatorios(); document.querySelectorAll('details.ms').forEach((d,i)=>{ if(abertos[i]) d.open=true; }); },250); }
+window.relSet=(k,v)=>{ RF[k]=v; if(k==='de'||k==='ate') RF.preset='pers'; relAtualizar(); };
+window.relDrill=(k)=>{
+  const map={categoria:'cats',favorecido:'favs',cliente:'clis',conta:'contas'}[RF.agrupar];
+  if(map){ RF[map]=[k]; }
+  else if(RF.agrupar==='mes'){ const [a,b]=k.split('-').map(Number); RF.preset='pers'; RF.de=k+'-01'; RF.ate=k+'-'+String(new Date(a,b,0).getDate()).padStart(2,'0'); }
+  else if(RF.agrupar==='tipo'){ RF.tipo=k; }
+  else if(RF.agrupar==='natureza'){ RF.nat=k; }
+  else if(RF.agrupar==='escopo'){ RF.escopo='atual'; S.escopo=k; lsSet('fbb_escopo',k); }
+  render(); document.getElementById('relDet')?.scrollIntoView({behavior:'smooth'});
 };
-window.exportarDRE = () => { const wb=XLSX.utils.table_to_book($('#tblDRE'),{raw:false}); XLSX.writeFile(wb,`DRE_${S.escopo}_${relPer==='mes'?S.mes:S.mes.slice(0,4)}.xlsx`); };
+function relResumoTexto(de,ate){
+  const p=[`Período ${fdata(de)} a ${fdata(ate)}`, `regime de ${RF.regime==='caixa'?'caixa (data do pagamento)':RF.regime==='vencimento'?'vencimento':'competência'}`, RF.escopo==='ambos'?'Pessoal + Escritório':(S.escopo==='pessoal'?'Pessoal':'Escritório')];
+  if(RF.tipo) p.push({receita:'só receitas',despesa:'só despesas',transferencia:'só transferências'}[RF.tipo]);
+  if(RF.sit) p.push(SIT[RF.sit]);
+  if(RF.cats.length) p.push('categorias: '+RF.cats.map(c=>c==='∅'?'sem categoria':nomeCat(c)).join(', '));
+  if(RF.favs.length) p.push('favorecidos: '+RF.favs.map(c=>c==='∅'?'sem favorecido':nomeFav(c)).join(', '));
+  if(RF.clis.length) p.push('clientes: '+RF.clis.map(c=>c==='∅'?'sem cliente':nomeCli(c)).join(', '));
+  if(RF.contas.length) p.push('contas: '+RF.contas.map(c=>c==='∅'?'sem conta':nomeConta(c)).join(', '));
+  if(RF.nat) p.push('honorário: '+(NAT[RF.nat]||'não é honorário'));
+  if(RF.busca) p.push(`busca "${RF.busca}"`);
+  return p.join(' · ');
+}
+VIEWS.relatorios = () => {
+  const {L, ref, de, ate, escs} = relDados();
+  const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  const rec=L.filter(l=>l.tipo==='receita'), desp=L.filter(l=>l.tipo==='despesa');
+  const tR=sum(rec), tD=sum(desp);
+  const aberto=L.filter(l=>!l.pago&&l.tipo!=='transferencia'), venc=aberto.filter(l=>(l.vencimento||l.data)<hoje());
+  const acr=desp.filter(l=>l.valor_original!=null&&Number(l.valor)>Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor)-Number(l.valor_original),0);
+  const desc=L.filter(l=>l.valor_original!=null&&Number(l.valor)<Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor_original)-Number(l.valor),0);
+  const ambos = RF.escopo==='ambos';
+  const catsOpt = S.categorias.filter(c=>escs.includes(c.escopo)).sort((a,b)=>a.tipo.localeCompare(b.tipo)||a.nome.localeCompare(b.nome)).map(c=>[c.id,(c.tipo==='receita'?'↑ ':'↓ ')+c.nome+(ambos?` (${c.escopo==='pessoal'?'P':'E'})`:'')]).concat([['∅','Sem categoria']]);
+  const contasOpt = S.contas.filter(c=>escs.includes(c.escopo)).map(c=>[c.id,c.nome]).concat([['∅','Sem conta']]);
+  const favsOpt = S.favorecidos.filter(c=>escs.includes(c.escopo)).sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>[c.id,c.nome]).concat([['∅','Sem favorecido']]);
+  const clisOpt = S.clientes.map(c=>[c.id,c.nome]).concat([['∅','Sem cliente']]);
+  const temEsc = escs.includes('escritorio');
+
+  // agrupamento
+  const grupos={}; L.forEach(l=>{ const [k,n]=chaveGrupo(l,ref); const g=grupos[k]=grupos[k]||{k,n,q:0,r:0,d:0,ab:0}; g.q++; if(l.tipo==='receita') g.r+=Number(l.valor); else if(l.tipo==='despesa') g.d+=Number(l.valor); if(!l.pago&&l.tipo!=='transferencia') g.ab+=Number(l.valor); });
+  let G=Object.values(grupos); G.sort(RF.agrupar==='mes'?(a,b)=>a.k.localeCompare(b.k):(a,b)=>(b.r+b.d)-(a.r+a.d));
+  const tabAgr = RF.agrupar==='dre' ? relDRE(L,tR,tD) : `<table id="tblAgr"><thead><tr><th>${AGR[RF.agrupar]}</th><th class="num">Qtd.</th><th class="num">Receitas</th><th class="num">Despesas</th><th class="num">Saldo</th><th class="num">Em aberto</th><th class="num">% das despesas</th></tr></thead><tbody>
+    ${G.map(g=>`<tr style="cursor:pointer" onclick="relDrill('${esc(g.k)}')" title="Clique para filtrar"><td><b>${esc(g.n)}</b></td><td class="num">${g.q}</td><td class="num">${g.r?brl(g.r):''}</td><td class="num">${g.d?brl(g.d):''}</td><td class="num ${g.r-g.d<0?'neg':'pos'}">${brl(g.r-g.d)}</td><td class="num">${g.ab?brl(g.ab):''}</td><td class="num muted">${tD&&g.d?(g.d/tD*100).toFixed(1).replace('.',',')+'%':''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nada no período com esses filtros.</td></tr>'}
+    ${G.length?`<tr><td><b>Total</b></td><td class="num"><b>${L.length}</b></td><td class="num"><b>${brl(tR)}</b></td><td class="num"><b>${brl(tD)}</b></td><td class="num ${tR-tD<0?'neg':'pos'}"><b>${brl(tR-tD)}</b></td><td class="num"><b>${brl(sum(aberto))}</b></td><td></td></tr>`:''}
+  </tbody></table>`;
+
+  $('#view').innerHTML = `
+  <div class="card no-print" style="margin-bottom:14px">
+    <div class="filters" style="margin-bottom:8px">
+      <select onchange="relSet('preset',this.value)">${[['mes','Mês selecionado'],['mesant','Mês anterior'],['tri','Trimestre'],['sem','Semestre'],['ano','Ano'],['12m','Últimos 12 meses'],['tudo','Todo o período'],['pers','Personalizado']].map(([v,t])=>`<option value="${v}" ${RF.preset===v?'selected':''}>${t}</option>`).join('')}</select>
+      <input type="date" value="${de}" onchange="relSet('de',this.value)" title="De"> <span class="muted">a</span> <input type="date" value="${ate}" onchange="relSet('ate',this.value)" title="Até">
+      <select onchange="relSet('regime',this.value)" title="Qual data conta"><option value="competencia" ${RF.regime==='competencia'?'selected':''}>Pela data (competência)</option><option value="vencimento" ${RF.regime==='vencimento'?'selected':''}>Pelo vencimento</option><option value="caixa" ${RF.regime==='caixa'?'selected':''}>Pelo pagamento (caixa)</option></select>
+      <select onchange="relSet('escopo',this.value)"><option value="atual" ${RF.escopo==='atual'?'selected':''}>Só ${S.escopo==='pessoal'?'Pessoal':'Escritório'}</option><option value="ambos" ${ambos?'selected':''}>Pessoal + Escritório</option></select>
+    </div>
+    <div class="filters" style="margin-bottom:8px">
+      <select onchange="relSet('tipo',this.value)"><option value="">Receitas e despesas</option><option value="receita" ${RF.tipo==='receita'?'selected':''}>Só receitas</option><option value="despesa" ${RF.tipo==='despesa'?'selected':''}>Só despesas</option><option value="transferencia" ${RF.tipo==='transferencia'?'selected':''}>Só transferências</option></select>
+      <select onchange="relSet('sit',this.value)"><option value="">Qualquer situação</option>${Object.entries(SIT).map(([v,t])=>`<option value="${v}" ${RF.sit===v?'selected':''}>${t}</option>`).join('')}</select>
+      ${multiSel('cats','Categorias',catsOpt)}
+      ${multiSel('favs','Favorecidos / pagadores',favsOpt)}
+      ${multiSel('contas','Contas',contasOpt)}
+      ${temEsc?multiSel('clis','Clientes',clisOpt):''}
+      ${temEsc?`<select onchange="relSet('nat',this.value)"><option value="">Honorários: todos</option>${Object.entries(NAT).map(([v,t])=>`<option value="${v}" ${RF.nat===v?'selected':''}>Honorário ${t.toLowerCase()}</option>`).join('')}<option value="∅" ${RF.nat==='∅'?'selected':''}>Não é honorário</option></select>`:''}
+      <input placeholder="Buscar texto, nº do processo..." value="${esc(RF.busca)}" oninput="RF.busca=this.value;relAtualizar()" style="min-width:200px">
+      <label class="chk" style="margin:0"><input type="checkbox" ${RF.transf?'checked':''} onchange="relSet('transf',this.checked)"> Incluir transferências</label>
+    </div>
+    <div class="filters" style="margin-bottom:0">
+      <span class="muted">Agrupar por</span>
+      <select onchange="relSet('agrupar',this.value)">${Object.entries(AGR).filter(([k])=>temEsc||!['cliente','natureza'].includes(k)).filter(([k])=>ambos||k!=='escopo').map(([v,t])=>`<option value="${v}" ${RF.agrupar===v?'selected':''}>${t}</option>`).join('')}</select>
+      <span class="grow"></span>
+      <button class="btn" onclick="relLimpar()">Limpar filtros</button>
+      <button class="btn" onclick="exportarRelatorio()">Exportar Excel</button>
+      <button class="btn" onclick="window.print()">PDF / imprimir</button>
+    </div>
+  </div>
+  <p class="muted" style="margin:0 0 12px;font-size:12.5px">${esc(relResumoTexto(de,ate))}</p>
+  <div class="grid g4">
+    <div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(tR)}</div><div class="sub">${rec.length} lançamento(s)</div></div>
+    <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(tD)}</div><div class="sub">${desp.length} lançamento(s)</div></div>
+    <div class="card kpi"><div class="lbl">Resultado</div><div class="val ${tR-tD<0?'neg':'pos'}">${brl(tR-tD)}</div><div class="sub">${tR?((tR-tD)/tR*100).toFixed(1).replace('.',',')+'% das receitas':''}</div></div>
+    <div class="card kpi"><div class="lbl">Em aberto</div><div class="val">${brl(sum(aberto))}</div><div class="sub ${venc.length?'neg':''}">${venc.length?brl(sum(venc))+' vencido':'nada vencido'}</div></div>
+  </div>
+  ${acr>0.004||desc>0.004?`<div class="grid g2" style="margin-top:14px"><div class="card kpi"><div class="lbl">Acréscimos pagos (juros/multas)</div><div class="val neg">${brl(acr)}</div></div><div class="card kpi"><div class="lbl">Descontos / valores a menor</div><div class="val pos">${brl(desc)}</div></div></div>`:''}
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Evolução no período</h3><div class="chart-box"><canvas id="chRelFluxo"></canvas></div></div>
+    <div class="card"><h3>Despesas por ${RF.agrupar==='dre'?'categoria':AGR[RF.agrupar].toLowerCase()}</h3><div class="chart-box"><canvas id="chRelPizza"></canvas></div></div>
+  </div>
+  <div class="card" style="margin-top:14px;padding:0"><div style="padding:16px 18px 0"><h3>${RF.agrupar==='dre'?'Demonstrativo de resultado':'Resumo por '+AGR[RF.agrupar].toLowerCase()} <span class="muted no-print" style="font-weight:400">${RF.agrupar!=='dre'?'· clique numa linha para filtrar':''}</span></h3></div><div class="tbl-wrap" style="max-height:none">${tabAgr}</div></div>
+  <div class="card" style="margin-top:14px;padding:0" id="relDet"><div style="padding:16px 18px 0" class="row"><h3 class="grow">Todos os lançamentos (${L.length})</h3>
+    <select class="no-print" onchange="relSet('ordem',this.value)" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:12px"><option value="data" ${RF.ordem==='data'?'selected':''}>Ordenar por data</option><option value="valor" ${RF.ordem==='valor'?'selected':''}>Por valor</option><option value="desc" ${RF.ordem==='desc'?'selected':''}>Por descrição</option></select></div>
+    <div class="tbl-wrap" style="max-height:none">${relTabela(L,ref,ambos)}</div></div>`;
+
+  // gráfico de evolução (mês a mês, ou ano a ano se o período for longo)
+  const meses=[]; let cur=ym(de); const fim=ym(ate); let guard=0; while(cur<=fim && guard<400){ meses.push(cur); cur=ym(addMeses(cur+'-01',1)); guard++; }
+  const porAno = meses.length>24;
+  const chaves = porAno ? [...new Set(L.map(l=>ref(l).slice(0,4)))].sort() : meses;
+  const kOf = l => porAno ? ref(l).slice(0,4) : ym(ref(l));
+  if(RF.preset==='tudo' && !porAno){ const usados=new Set(L.map(kOf)); while(chaves.length && !usados.has(chaves[0])) chaves.shift(); while(chaves.length && !usados.has(chaves[chaves.length-1])) chaves.pop(); }
+  if(chaves.length && L.length){
+    graficos.push(new Chart($('#chRelFluxo'),{type:'bar',data:{labels:chaves.map(k=>porAno?k:MES_C[+k.slice(5)-1]+'/'+k.slice(2,4)),datasets:[
+      {label:'Receitas',data:chaves.map(k=>sum(rec.filter(l=>kOf(l)===k))),backgroundColor:CORES[0],borderRadius:4,borderSkipped:'bottom',maxBarThickness:18},
+      {label:'Despesas',data:chaves.map(k=>sum(desp.filter(l=>kOf(l)===k))),backgroundColor:CORES[1],borderRadius:4,borderSkipped:'bottom',maxBarThickness:18}]},options:optsBar()}));
+  } else $('#chRelFluxo').parentElement.innerHTML='<div class="empty">Sem dados.</div>';
+  const agrP = RF.agrupar==='dre' ? 'categoria' : RF.agrupar;
+  const pz={}; desp.forEach(l=>{ const ag=RF.agrupar; RF.agrupar=agrP; const [,n]=chaveGrupo(l,ref); RF.agrupar=ag; pz[n]=(pz[n]||0)+Number(l.valor); });
+  let pares=Object.entries(pz).sort((a,b)=>b[1]-a[1]); if(agrP==='mes') pares.sort((a,b)=>0);
+  if(pares.length>8){ const resto=pares.slice(7).reduce((s,p)=>s+p[1],0); pares=pares.slice(0,7).concat([['Outros',resto]]); }
+  if(pares.length){
+    graficos.push(new Chart($('#chRelPizza'),{type:'doughnut',data:{labels:pares.map(p=>p[0]),datasets:[{data:pares.map(p=>p[1]),backgroundColor:pares.map((p,i)=>i===7?OUTROS:CORES[i]),borderColor:'#fff',borderWidth:2}]},
+      options:{maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right',labels:{boxWidth:10,color:'#5f6670'}},tooltip:{callbacks:{label:c=>' '+c.label+': '+brl(c.raw)+' ('+(c.raw/tD*100).toFixed(1).replace('.',',')+'%)'}}}}}));
+  } else $('#chRelPizza').parentElement.innerHTML='<div class="empty">Sem despesas no filtro.</div>';
+};
+function relDRE(L,tR,tD){
+  const ag = tipo => { const o={}; L.filter(l=>l.tipo===tipo).forEach(l=>{ const k=nomeCat(l.categoria_id); o[k]=(o[k]||0)+Number(l.valor); }); return Object.entries(o).sort((a,b)=>b[1]-a[1]); };
+  const lin=(arr,tot)=>arr.map(([k,v])=>`<tr><td style="padding-left:24px">${esc(k)}</td><td class="num">${brl(v)}</td><td class="num muted">${tot?(v/tot*100).toFixed(1).replace('.',',')+'%':''}</td></tr>`).join('');
+  return `<table id="tblAgr"><thead><tr><th>Conta</th><th class="num">Valor</th><th class="num">%</th></tr></thead><tbody>
+    <tr><td><b>Receitas</b></td><td class="num"><b>${brl(tR)}</b></td><td></td></tr>${lin(ag('receita'),tR)}
+    <tr><td><b>Despesas</b></td><td class="num"><b>${brl(tD)}</b></td><td></td></tr>${lin(ag('despesa'),tD)}
+    <tr><td><b>Resultado</b></td><td class="num ${tR-tD<0?'neg':'pos'}"><b>${brl(tR-tD)}</b></td><td class="num muted">${tR?((tR-tD)/tR*100).toFixed(1).replace('.',',')+'% das receitas':''}</td></tr></tbody></table>`;
+}
+function relTabela(L,ref,ambos){
+  if(!L.length) return '<div class="empty">Nenhum lançamento com esses filtros.</div>';
+  return `<table><thead><tr><th>Data</th><th>Vencimento</th><th>Pagamento</th>${ambos?'<th>Área</th>':''}<th>Descrição</th><th>Favorecido</th><th>Categoria</th><th>Conta</th><th>Situação</th><th class="num">Valor</th></tr></thead><tbody>
+  ${L.map(l=>{ const st=statusL(l); const p=byId(S.processos,l.processo_id); const sinal=l.tipo==='despesa'?'−':l.tipo==='transferencia'?'⇄ ':'';
+    return `<tr style="cursor:pointer" onclick="formLanc('${l.id}')"><td>${fdata(l.data)}</td><td>${fdata(l.vencimento)}</td><td>${fdata(l.data_pagamento)}</td>${ambos?`<td>${l.escopo==='pessoal'?'Pessoal':'Escritório'}</td>`:''}
+    <td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}${l.cliente_id?`<br><span class="muted">${esc(nomeCli(l.cliente_id))}${p?' · '+esc(p.numero||''):''}</span>`:''}</td>
+    <td>${esc(nomeFav(l.favorecido_id))}</td><td>${l.tipo==='transferencia'?'<span class="muted">Transferência</span>':esc(nomeCat(l.categoria_id))}</td><td>${esc(nomeConta(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeConta(l.conta_destino_id)):''}</td>
+    <td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transf.':st.t}</span></td><td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td></tr>`; }).join('')}</tbody></table>`;
+}
+window.relLimpar=()=>{ Object.assign(RF,{preset:'mes',regime:'competencia',escopo:'atual',tipo:'',sit:'',cats:[],contas:[],favs:[],clis:[],nat:'',busca:'',transf:false}); VIEWS.relatorios(); };
+window.exportarRelatorio = () => {
+  const {L,ref,de,ate} = relDados();
+  const wb=XLSX.utils.book_new();
+  const sum=t=>L.filter(l=>l.tipo===t).reduce((s,l)=>s+Number(l.valor),0);
+  const res=[['Relatório Finanças B&B'],['Filtros', relResumoTexto(de,ate)],['Gerado em', new Date().toLocaleString('pt-BR')],[],['Receitas',sum('receita')],['Despesas',sum('despesa')],['Resultado',sum('receita')-sum('despesa')],['Em aberto',L.filter(l=>!l.pago&&l.tipo!=='transferencia').reduce((s,l)=>s+Number(l.valor),0)],['Lançamentos',L.length]];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(res), 'Resumo');
+  const tb=$('#tblAgr'); if(tb) XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(tb,{raw:false}), RF.agrupar==='dre'?'DRE':'Por '+AGR[RF.agrupar].slice(0,24).replace(/[\/\\?*\[\]:]/g,'-'));
+  const rows=L.map(l=>({Data:fdata(l.data),Vencimento:fdata(l.vencimento),Pagamento:fdata(l.data_pagamento),Área:l.escopo==='pessoal'?'Pessoal':'Escritório',Tipo:l.tipo,Descrição:l.descricao+(l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:''),Favorecido:nomeFav(l.favorecido_id),Cliente:nomeCli(l.cliente_id),Processo:byId(S.processos,l.processo_id)?.numero||'',Honorário:NAT[l.natureza_honorario]||'',Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Situação:l.tipo==='transferencia'?'Transferência':statusL(l).t,'Valor previsto':l.valor_original!=null?Number(l.valor_original):'',Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),Observações:l.obs&&!l.obs.startsWith('fatura:')?l.obs:''}));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Lançamentos');
+  XLSX.writeFile(wb, `relatorio_${de}_a_${ate}.xlsx`);
+};
 window.exportarExcel = () => {
   const L = lancE().filter(l=>ym(l.data)===S.mes).sort((a,b)=>a.data.localeCompare(b.data));
   const rows = L.map(l=>({Data:fdata(l.data),Tipo:l.tipo,Descrição:l.descricao,Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Favorecido:nomeFav(l.favorecido_id),Cliente:nomeCli(l.cliente_id),Vencimento:fdata(l.vencimento),Situação:l.pago?'Pago':'Em aberto','Data pagamento':fdata(l.data_pagamento),'Valor previsto':l.valor_original!=null?Number(l.valor_original):'',Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),Observações:l.obs||''}));
