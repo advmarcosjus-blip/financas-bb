@@ -11,6 +11,7 @@ window.NAV_PROC = [
   {id:'p_clientes', t:'Clientes', perm:['clientes','ver']},
   {id:'p_processos', t:'Processos', perm:['processos','ver']},
   {id:'p_agenda', t:'Agenda', perm:['agenda','ver']},
+  {id:'p_publicacoes', t:'Publicações', perm:['agenda','ver']},
   {id:'p_etiquetas', t:'Etiquetas', perm:['processos','editar']},
   {sep:'Documentos'},
   {id:'p_documentos', t:'Gerar documentos', perm:['documentos','gerar']},
@@ -30,7 +31,7 @@ const TIPOS_AND = {anotacao:'Anotação', despacho:'Despacho', decisao:'Decisão
 const ESTADOS_CIVIS = ['solteiro(a)','casado(a)','divorciado(a)','viúvo(a)','separado(a) judicialmente','em união estável'];
 const LINK_SISTEMA = {eproc:'https://eproc1g.tjmg.jus.br/eproc/', PJe:'https://pje.tjmg.jus.br/pje/login.seam', 'PJe-JT':'https://pje.trt3.jus.br/primeirograu/login.seam', SEEU:'https://seeu.pje.jus.br/seeu/'};
 
-Object.assign(S, {andamentos:[], eventos:[], modelos:[], contratos:[], procAtual:null, cliAtual:null, procAba:'dados'});
+Object.assign(S, {publicacoes:[], andamentos:[], eventos:[], modelos:[], contratos:[], procAtual:null, cliAtual:null, procAba:'dados'});
 const PF = {busca:'', status:'ativos', comarca:'', sistema:'', etiqueta:''};
 const CF = {busca:'', ativo:'1'};
 const AG = {tipo:'', concluidos:false};
@@ -44,7 +45,9 @@ window.carregarProc = async () => {
     pode('contratos','ver') ? q(sb.from('contratos').select('*').order('created_at',{ascending:false})) : vazio,
     ehDono() ? q(sb.from('membros').select('*').order('nome')) : vazio,
     pode('processos','ver') ? q(sb.from('etiquetas').select('*').order('nome')) : vazio,
-  ]).then(r=>{ S.etiquetas=r[5]; return r; });
+    pode('agenda','ver') ? sb.from('publicacoes').select('*').order('data_disp',{ascending:false}).limit(1000).then(r=>r.error?[]:r.data) : vazio,
+  ]).then(r=>{ S.etiquetas=r[5]; S.publicacoes=r[6]||[]; return r; });
+  if(ehDono() && lerPref('djen_ultima_busca')!==hoje()) setTimeout(()=>buscarPublicacoes(true).catch(()=>{}), 1500);
   Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c, membros:mb});
 };
 
@@ -1062,3 +1065,137 @@ window.formEtiqueta = id => {
       for(const p of S.processos.filter(p=>(p.etiquetas||[]).includes(e.nome))){ const novas=p.etiquetas.filter(x=>x!==e.nome); await q(sb.from('processos').update({etiquetas:novas}).eq('id',p.id)); p.etiquetas=novas; }
       await q(sb.from('etiquetas').delete().eq('id',id)); S.etiquetas=S.etiquetas.filter(x=>x.id!==id); render(); }); };
 };
+
+/* =====================================================================
+   PUBLICAÇÕES (DJEN / Comunica PJe) → prazos na agenda
+   ===================================================================== */
+const DJEN_API = 'https://comunicaapi.pje.jus.br/api/v1/comunicacao';
+const PUBF = {status:'nova', busca:'', tribunal:''};
+const oabsMonitoradas = () => lerPref('oabs_djen') || [{num:'161542', uf:'MG'}];
+// feriados nacionais (fixos + Sexta-feira Santa) e recesso forense de 20/12 a 20/01
+function pascoa(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mes=Math.floor((h+l-7*m+114)/31),dia=((h+l-7*m+114)%31)+1; return new Date(y,mes-1,dia,12); }
+const _fer={};
+function feriados(y){ if(_fer[y]) return _fer[y]; const s=new Set(['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'].map(x=>y+'-'+x)); const p=pascoa(y); p.setDate(p.getDate()-2); s.add(isoDe(p)); return _fer[y]=s; }
+const recesso = iso => { const md=iso.slice(5); return md>='12-20' || md<='01-20'; };
+const diaUtil = iso => { const d=new Date(iso+'T12:00'), w=d.getDay(); return w!==0 && w!==6 && !feriados(+iso.slice(0,4)).has(iso) && !recesso(iso); };
+const proxUtil = iso => { let x=addDias(iso,1); while(!diaUtil(x)) x=addDias(x,1); return x; };
+const antUtil = iso => { let x=addDias(iso,-1); while(!diaUtil(x)) x=addDias(x,-1); return x; };
+function calcPrazo(dataDisp, dias){
+  const publicacao = proxUtil(dataDisp);          // 1º dia útil após a disponibilização
+  let fim = publicacao; for(let i=0;i<dias;i++) fim = proxUtil(fim);  // conta a partir do dia útil seguinte
+  return {publicacao, fim, evento: antUtil(fim)}; // evento um dia útil antes do vencimento
+}
+const NUM_EXT = {um:1,uma:1,dois:2,duas:2,tres:3,'três':3,cinco:5,dez:10,quinze:15,vinte:20,trinta:30,sessenta:60,noventa:90,quarenta:40};
+function extrairPrazo(texto){
+  const t=(texto||'').toLowerCase().replace(/\s+/g,' ');
+  let m=t.match(/prazo (?:comum |legal |sucessivo )?de (\d{1,3}|[a-zêç]+)\s*(?:\([^)]*\))?\s*dias/); if(!m) m=t.match(/(?:no|em) (?:o )?prazo de (\d{1,3}|[a-zêç]+)/); if(!m) m=t.match(/(\d{1,3})\s*\([a-zêç ]+\)\s*dias/);
+  if(!m) return null; const v=/^\d+$/.test(m[1])?+m[1]:NUM_EXT[m[1]]; return v&&v<=120?v:null;
+}
+const procPorNumero = num => { const d=(num||'').replace(/\D/g,''); return d ? S.processos.find(p=>(p.numero||'').replace(/\D/g,'')===d) : null; };
+const isoBr = iso => iso ? iso.split('-').reverse().join('/') : '';
+async function criarEventoPub(pub){
+  const p=byId(S.processos,pub.processo_id), cli=p?nomeCli(p.cliente_id):'';
+  const pres=pub.prazo_presumido, ini=(pub.tipo_documento||pub.tipo_comunicacao||'Intimação');
+  const titulo = (pres?'⚠ CONFERIR PRAZO (presumido '+pub.prazo_dias+' dias) · ':'PRAZO · ')+(cli||pub.numero||'')+' · '+ini;
+  const {fim, evento} = calcPrazo(pub.data_disp, pub.prazo_dias);
+  const desc = `Cliente: ${cli||'processo não cadastrado'}\nProcesso: ${pub.numero||''} (${pub.tribunal||''} · ${pub.orgao||''})\nDisponibilizado no DJEN em ${isoBr(pub.data_disp)}. Prazo de ${pub.prazo_dias} dias úteis${pres?' (presumido: confira nos autos)':''}, vencendo em ${isoBr(fim)}.\nEvento lançado 1 dia útil antes do vencimento.`;
+  const row={tipo:'prazo',titulo:titulo.slice(0,200),data:evento,descricao:desc,processo_id:pub.processo_id||null,cliente_id:p?.cliente_id||null};
+  if(pub.evento_id && byId(S.eventos,pub.evento_id)){ await q(sb.from('eventos').update(row).eq('id',pub.evento_id)); Object.assign(byId(S.eventos,pub.evento_id),row); return {id:pub.evento_id, fim}; }
+  const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); return {id:d[0].id, fim};
+}
+window.buscarPublicacoes = async (silencioso=false) => {
+  if(!pode('agenda','editar')) return;
+  const ult = lerPref('djen_ultima_busca');
+  const ini = ult ? addDias(ult,-2) : addDias(hoje(),-10), fim = hoje();
+  let novos=0, erros=[];
+  for(const o of oabsMonitoradas()){
+    let pagina=1, total=Infinity;
+    while((pagina-1)*100 < total && pagina<=10){
+      let j; try{ const r=await fetch(`${DJEN_API}?numeroOab=${encodeURIComponent(o.num)}&ufOab=${encodeURIComponent(o.uf)}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push(o.num+'/'+o.uf+': '+e.message); break; }
+      total=j.count||0; const itens=j.items||[];
+      for(const it of itens){
+        if(S.publicacoes.some(x=>x.djen_id===it.id)) continue;
+        const proc=procPorNumero(it.numeroprocessocommascara||it.numero_processo);
+        const sig = !!proc?.segredo || /segredo de justi[çc]a|sigilos/i.test(it.texto||'');
+        const pz = sig ? null : extrairPrazo(it.texto);
+        const pub={djen_id:it.id, data_disp:it.data_disponibilizacao, tribunal:it.siglaTribunal, orgao:it.nomeOrgao, tipo_comunicacao:it.tipoComunicacao, tipo_documento:it.tipoDocumento, classe:it.nomeClasse,
+          numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:o.num+'/'+o.uf,
+          prazo_dias: pz||5, prazo_presumido: !pz, status:'nova'};
+        const ev=await criarEventoPub(pub); pub.evento_id=ev.id; pub.data_fim=ev.fim;
+        const {data,error}=await sb.from('publicacoes').insert(pub).select();
+        if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); await sb.from('eventos').delete().eq('id',ev.id); S.eventos=S.eventos.filter(x=>x.id!==ev.id); continue; }
+        S.publicacoes.unshift(data[0]); novos++;
+      }
+      if(!itens.length) break; pagina++;
+    }
+  }
+  await salvarPref('djen_ultima_busca', fim);
+  if(erros.length) toast('Publicações: '+erros[0]);
+  else if(novos || !silencioso) toast(novos ? `${novos} publicação(ões) nova(s), com prazo lançado na agenda.` : 'Nenhuma publicação nova.');
+  if(novos || !silencioso) render();
+  return novos;
+};
+VIEWS.p_publicacoes = () => {
+  const b=PUBF.busca.toLowerCase();
+  let P=S.publicacoes.slice(); if(PUBF.status) P=P.filter(x=>x.status===PUBF.status); if(PUBF.tribunal) P=P.filter(x=>x.tribunal===PUBF.tribunal);
+  if(b) P=P.filter(x=>((x.numero||'')+' '+(x.texto||'')+' '+(x.orgao||'')+' '+nomeCli(byId(S.processos,x.processo_id)?.cliente_id)).toLowerCase().includes(b));
+  P.sort((a,c)=>(c.data_disp||'').localeCompare(a.data_disp||''));
+  const tribs=[...new Set(S.publicacoes.map(x=>x.tribunal).filter(Boolean))].sort();
+  const n={nova:S.publicacoes.filter(x=>x.status==='nova').length};
+  $('#view').innerHTML = `<div class="filters">
+    <div class="seg">${[['nova','Novas ('+n.nova+')'],['tratada','Tratadas'],['ignorada','Ignoradas'],['','Todas']].map(([k,v])=>`<button class="${PUBF.status===k?'on':''}" onclick="PUBF.status='${k}';VIEWS.p_publicacoes()">${v}</button>`).join('')}</div>
+    <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
+    ${tribs.length>1?`<select onchange="PUBF.tribunal=this.value;VIEWS.p_publicacoes()"><option value="">Todos os tribunais</option>${tribs.map(t=>`<option ${PUBF.tribunal===t?'selected':''}>${t}</option>`).join('')}</select>`:''}
+    <span class="grow"></span><span class="muted" style="font-size:12.5px">Última busca: ${isoBr(lerPref('djen_ultima_busca'))||'nunca'} · OAB ${oabsMonitoradas().map(o=>o.num+'/'+o.uf).join(', ')}</span>
+    ${ehDono()?`<button class="btn" onclick="formOabs()">OABs</button>`:''}<button class="btn pri" id="pbBuscar">Buscar agora</button></div>
+  ${P.map(cardPub).join('') || `<div class="card empty">${PUBF.status==='nova'?'Nenhuma publicação nova. Clique em "Buscar agora".':'Nada aqui.'}</div>`}`;
+  $('#pbBuscar').onclick=async()=>{ $('#pbBuscar').disabled=true; $('#pbBuscar').textContent='Buscando...'; try{ await buscarPublicacoes(false); }finally{ VIEWS.p_publicacoes(); } };
+  let t; $('#pbB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ PUBF.busca=$('#pbB').value; VIEWS.p_publicacoes(); const x=$('#pbB'); x.focus(); x.setSelectionRange(x.value.length,x.value.length); },300); };
+};
+function cardPub(x){
+  const p=byId(S.processos,x.processo_id), ev=byId(S.eventos,x.evento_id), ed=pode('agenda','editar');
+  const pols=(x.destinatarios||[]).map(d=>d.nome).filter(Boolean).slice(0,4).join(', ');
+  return `<div class="card" style="margin-bottom:12px;${x.status==='nova'?'border-left:4px solid #d4a017':''}">
+  <div class="row" style="align-items:flex-start;gap:12px">
+    <div class="grow"><div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
+      <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">${esc(nomeCli(p.cliente_id))}</a>`:`<span class="pill late">processo não cadastrado</span>`}</div>
+      <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · '+esc(pols):''}</div></div>
+    <div style="text-align:right;min-width:190px"><div class="${x.prazo_presumido?'neg':''}" style="font-weight:600">${x.prazo_dias} dias úteis${x.prazo_presumido?' (presumido)':''}</div>
+      <div class="muted" style="font-size:12.5px">vence ${isoBr(x.data_fim)}${ev?` · agenda ${isoBr(ev.data)}`:' · sem evento'}</div></div></div>
+  <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
+  <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+    ${ed?`<span class="muted" style="font-size:12.5px">Prazo:</span><input type="number" min="1" max="120" value="${x.prazo_dias}" id="pz-${x.id}" style="width:64px;padding:4px 6px;border:1px solid var(--line);border-radius:6px"><button class="btn sm" onclick="ajustarPrazoPub('${x.id}')">Recalcular e atualizar agenda</button>`:''}
+    ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}
+    ${!p&&pode('processos','editar')?`<button class="btn sm" onclick="cadastrarDaPub('${x.id}')">Cadastrar processo</button>`:''}
+    ${p&&pode('processos','editar')?`<button class="btn sm" onclick="andamentoDaPub('${x.id}')">Registrar como andamento</button>`:''}
+    <span class="grow"></span>
+    ${ed&&x.status!=='tratada'?`<button class="btn sm pri" onclick="statusPub('${x.id}','tratada')">Marcar tratada</button>`:''}
+    ${ed&&x.status==='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','ignorada')">Ignorar</button>`:''}
+    ${ed&&x.status!=='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','nova')">Voltar para novas</button>`:''}</div></div>`;
+}
+window.statusPub = async (id, st) => {
+  const x=byId(S.publicacoes,id);
+  if(st==='ignorada' && x.evento_id && byId(S.eventos,x.evento_id) && !byId(S.eventos,x.evento_id).concluido){
+    return confirmar('Ignorar esta publicação? O prazo lançado na agenda também será apagado.', async()=>{ await q(sb.from('eventos').delete().eq('id',x.evento_id)); S.eventos=S.eventos.filter(e=>e.id!==x.evento_id); await q(sb.from('publicacoes').update({status:st,evento_id:null}).eq('id',id)); Object.assign(x,{status:st,evento_id:null}); render(); }); }
+  await q(sb.from('publicacoes').update({status:st}).eq('id',id)); x.status=st; render();
+};
+window.ajustarPrazoPub = async id => {
+  const x=byId(S.publicacoes,id), n=Number($('#pz-'+id).value); if(!(n>0)) return;
+  Object.assign(x,{prazo_dias:n, prazo_presumido:false}); const ev=await criarEventoPub(x);
+  await q(sb.from('publicacoes').update({prazo_dias:n,prazo_presumido:false,evento_id:ev.id,data_fim:ev.fim}).eq('id',id)); Object.assign(x,{evento_id:ev.id,data_fim:ev.fim});
+  toast('Prazo de '+n+' dias úteis: vence '+isoBr(ev.fim)+'. Agenda atualizada.'); render();
+};
+window.cadastrarDaPub = id => { const x=byId(S.publicacoes,id);
+  formProcesso(null,{numero:x.numero,tribunal:x.tribunal,vara:x.orgao,sistema:x.tribunal==='TJMG'?'eproc':'PJe'});
+  const obs=setInterval(async()=>{ if(!$('#modal').classList.contains('hidden')) return; clearInterval(obs); const p=procPorNumero(x.numero); if(p){ x.processo_id=p.id; await q(sb.from('publicacoes').update({processo_id:p.id}).eq('id',id)); if(x.evento_id) await criarEventoPub(x); render(); } },800); };
+window.andamentoDaPub = async id => { const x=byId(S.publicacoes,id);
+  const row={processo_id:x.processo_id,data:x.data_disp,tipo:'intimacao',descricao:(x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,900)};
+  const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); toast('Andamento registrado no processo.'); };
+window.formOabs = () => { const L=oabsMonitoradas();
+  abrirModal(`<h3>OABs monitoradas no DJEN</h3><p class="muted" style="margin-top:-6px">Uma por linha, no formato número/UF. Ex.: 161542/MG</p>
+  <label class="f"><textarea id="oabT" rows="4">${L.map(o=>o.num+'/'+o.uf).join('\n')}</textarea></label>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="oabOk">Salvar</button></div>`);
+  $('#oabOk').onclick=async()=>{ const v=$('#oabT').value.split(/\n+/).map(s=>s.trim().toUpperCase().match(/^(\d{3,7})\s*\/\s*([A-Z]{2})$/)).filter(Boolean).map(m=>({num:m[1],uf:m[2]})); if(!v.length) return; await salvarPref('oabs_djen',v); fecharModal(); render(); };
+};
+WIDGETS.proc.pub_novas = {t:'Publicações novas', tam:'kpi', ok:()=>pode('agenda','ver'), f:()=>{ const n=S.publicacoes.filter(x=>x.status==='nova').length; return kpiHtml('Publicações novas', n, 'Última busca: '+(isoBr(lerPref('djen_ultima_busca'))||'nunca'), n?'neg':''); }, ir:()=>{ PUBF.status='nova'; S.view='p_publicacoes'; render(); }};
+PAINEL_PADRAO.proc.splice(2,0,{id:'pub_novas'});
