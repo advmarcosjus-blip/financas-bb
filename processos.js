@@ -222,7 +222,7 @@ function itemEvento(e){
 /* =====================================================================
    CLIENTES
    ===================================================================== */
-const CF0 = () => ({busca:'', ativo:'1', tipo:'', cidade:'', uf:'', comProc:'', aReceber:'', etq:'', cad:'', aniv:'', ordem:'nome'});
+const CF0 = () => ({busca:'', ativo:'1', tipo:'', cidade:'', uf:'', comProc:'', aReceber:'', etq:'', cad:'', aniv:'', rep:'', ordem:'nome'});
 Object.assign(CF, CF0(), CF);
 function nAtivosCF(){ const P=CF0(); return Object.keys(P).filter(k=>k!=='busca'&&k!=='ordem'&&CF[k]!==P[k]).length; }
 VIEWS.p_clientes = () => {
@@ -241,6 +241,7 @@ VIEWS.p_clientes = () => {
     ${(S.etiquetas||[]).length?sel('cfE',[['','Qualquer etiqueta']].concat(S.etiquetas.map(e=>[e.nome,'Processo com: '+e.nome])),CF.etq):''}
     ${verFin()?sel('cfR',[['','Com ou sem valores'],['sim','Com valores a receber'],['atraso','Com parcelas em atraso']],CF.aReceber):''}
     ${sel('cfC',[['','Cadastrados em qualquer data'],['30','Cadastrados nos últimos 30 dias'],['90','Nos últimos 90 dias'],['365','No último ano']],CF.cad)}
+    ${sel('cfRep',[['','Representação: todos'],['revisar','Revisar: família/alimentos sem nascimento'],['sem','Menor/incapaz/PJ sem representante'],['com','Representados (menores, incapazes, PJ)']],CF.rep)}
     ${sel('cfAn',[['','Aniversário: todos'],['mes','Aniversariantes do mês'],['prox','Aniversário nos próximos 15 dias']],CF.aniv)}
     <span class="muted">Ordenar</span>${sel('cfO',[['nome','Nome (A-Z)'],['recentes','Cadastro mais recente'],['procs','Mais processos']],CF.ordem)}
     <button class="btn" id="cfLimpa">Limpar filtros</button></div></div>`, nAtivosCF())}
@@ -256,15 +257,19 @@ VIEWS.p_clientes = () => {
     if(CF.etq) C=C.filter(c=>procsDoCli(c.id).some(p=>(p.etiquetas||[]).includes(CF.etq)));
     if(CF.aReceber==='sim') C=C.filter(c=>aRec(c).length); else if(CF.aReceber==='atraso') C=C.filter(c=>aRec(c).some(l=>(l.vencimento||l.data)<h));
     if(CF.cad) C=C.filter(c=>(c.created_at||'').slice(0,10)>=addDias(h,-Number(CF.cad)));
+    const FAM=/aliment|fam[ií]lia|guarda|div[oó]rcio|investiga[cç][aã]o de paternidade|regulamenta[cç][aã]o de visita|ECA|inf[aâ]ncia/i;
+    if(CF.rep==='revisar') C=C.filter(c=>(c.tipo||'PF')==='PF' && !c.nascimento && !c.representante_id && procsDoCli(c.id).some(p=>FAM.test((p.acao||'')+' '+(p.vara||''))));
+    else if(CF.rep==='sem') C=C.filter(c=>precisaRep(c) && !c.representante_id);
+    else if(CF.rep==='com') C=C.filter(c=>precisaRep(c));
     if(CF.aniv==='mes') C=C.filter(c=>c.nascimento && c.nascimento.slice(5,7)===h.slice(5,7));
     else if(CF.aniv==='prox') C=C.filter(c=>{ if(!c.nascimento) return false; for(let i=0;i<=15;i++){ if(addDias(h,i).slice(5)===c.nascimento.slice(5)) return true; } return false; });
     if(b) C=C.filter(c=>(c.nome+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
     C.sort(CF.ordem==='recentes'?(a,b)=>(b.created_at||'').localeCompare(a.created_at||''):CF.ordem==='procs'?(a,b)=>procsDoCli(b.id).length-procsDoCli(a.id).length:(a,b)=>a.nome.localeCompare(b.nome));
     $('#cfN').textContent=C.length+' cliente(s)';
     $('#cfBody').innerHTML = C.map(c=>{ const aR=aRec(c).reduce((s,l)=>s+Number(l.valor),0);
-      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}${c.ativo===false?' <span class="pill neu">inativo</span>':''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}${c.uf?'/'+esc(c.uf):''}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente com esses filtros.</td></tr>';
+      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}${c.ativo===false?' <span class="pill neu">inativo</span>':''}${precisaRep(c)?(c.representante_id?` <span class="pill neu" title="Representado por ${esc(nomeCli(c.representante_id))}">${(c.tipo||'PF')==='PJ'?'rep.':'menor'} · ${esc(nomeCli(c.representante_id).split(' ')[0])}</span>`:' <span class="pill late">sem representante</span>'):''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}${c.uf?'/'+esc(c.uf):''}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente com esses filtros.</td></tr>';
   };
-  const liga={cfA:'ativo',cfT:'tipo',cfCid:'cidade',cfUf:'uf',cfP:'comProc',cfE:'etq',cfR:'aReceber',cfC:'cad',cfAn:'aniv',cfO:'ordem'};
+  const liga={cfRep:'rep',cfA:'ativo',cfT:'tipo',cfCid:'cidade',cfUf:'uf',cfP:'comProc',cfE:'etq',cfR:'aReceber',cfC:'cad',cfAn:'aniv',cfO:'ordem'};
   Object.entries(liga).forEach(([id,k])=>{ if($('#'+id)) $('#'+id).onchange=()=>{ CF[k]=$('#'+id).value; pintar(); }; });
   $('#cfLimpa').onclick=()=>{ Object.assign(CF,CF0(),{busca:CF.busca}); VIEWS.p_clientes(); };
   $('#cfB').oninput=()=>{ CF.busca=$('#cfB').value; pintar(); };
@@ -287,7 +292,7 @@ VIEWS.p_cliente = () => {
   <div class="grid g2">
     <div class="card"><h3>Cadastro</h3>
       ${campo('CPF / CNPJ',c.documento)}${campo('RG',c.rg?(c.rg+(c.orgao_rg?' · '+c.orgao_rg:'')):'')}${campo('Nacionalidade',c.nacionalidade)}${campo('Estado civil',c.estado_civil)}${campo('Profissão',c.profissao)}
-      ${campo('Nascimento',fdata(c.nascimento))}${campo('Telefone',c.telefone)}${campo('E-mail',c.email)}${campo('Endereço',c.endereco)}${campo('Cidade',c.cidade)}${campo('Observações',c.obs)}
+      ${campo('Nascimento',fdata(c.nascimento))}${campo('Telefone',c.telefone)}${campo('E-mail',c.email)}${campo('Endereço',c.endereco)}${campo('Cidade',c.cidade)}${campo('Observações',c.obs)}${precisaRep(c)?campo((c.tipo||'PF')==='PJ'?'Representante (assina)':'Representante legal', c.representante_id?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.representante_id}')">${esc(nomeCli(c.representante_id))}</a> · ${esc(c.representante_qualidade||'')}`:'<span class="neg">não informado</span>'):''}${S.clientes.some(x=>x.representante_id===c.id)?campo('Representa',S.clientes.filter(x=>x.representante_id===c.id).map(x=>`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${x.id}')">${esc(x.nome)}</a>`).join(', ')):''}
       ${!c.cpf && !c.documento?'<p class="muted">Cadastro incompleto: preencha CPF, RG e endereço para gerar documentos.</p>':''}</div>
     <div>
       <div class="card"><h3>Processos (${P.length})</h3>${P.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><span class="grow"><b>${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(p.numero||'sem número')}${p.comarca?' · '+esc(p.comarca):''}</span></span>${pillStatus(p.status)}</div>`).join('')||'<div class="empty">Nenhum processo.</div>'}</div>
@@ -301,6 +306,39 @@ VIEWS.p_cliente = () => {
   </div>`;
 };
 
+/* ---------- representação (menor, incapaz, pessoa jurídica) ---------- */
+const QUALIDADES_REP = ['sua mãe','seu pai','sua genitora','seu genitor','sua tutora','seu tutor','sua curadora','seu curador','sua guardiã','seu guardião','seu sócio-administrador','sua sócia-administradora','seu administrador','sua administradora','seu diretor','sua diretora','seu representante legal','sua representante legal'];
+const idadeDe = nasc => { if(!nasc) return null; const h=new Date(), d=new Date(nasc+'T12:00'); let a=h.getFullYear()-d.getFullYear(); const m=h.getMonth()-d.getMonth(); if(m<0||(m===0&&h.getDate()<d.getDate())) a--; return a; };
+const ehMenor = c => c && (c.tipo||'PF')==='PF' && (idadeDe(c.nascimento)??99) < 18;
+const precisaRep = c => c && ((c.tipo||'PF')==='PJ' || ehMenor(c) || c.incapaz);
+const flex = (c,m,f,a) => c?.genero==='F'?f:c?.genero==='M'?m:a;
+function qualificacaoPF(c){
+  const partes=[c.nacionalidade, c.estado_civil, c.profissao].filter(Boolean);
+  if(c.rg) partes.push(`${flex(c,'portador','portadora','portador(a)')} da Cédula de Identidade n.º ${c.rg}${c.orgao_rg?', expedida pela '+c.orgao_rg:''}`);
+  if(c.documento) partes.push(`${flex(c,'inscrito','inscrita','inscrito(a)')} no CPF sob o n.º ${c.documento}`);
+  if(c.endereco) partes.push(`${flex(c,'residente e domiciliado','residente e domiciliada','residente e domiciliado(a)')} na ${c.endereco}`);
+  return partes.join(', ');
+}
+function qualificacao(c){
+  const rep=byId(S.clientes,c.representante_id), q=c.representante_qualidade||'seu representante legal';
+  const repTxt = rep ? `${q}, ${rep.nome}, ${qualificacaoPF(rep)}` : '';
+  if((c.tipo||'PF')==='PJ') return [`pessoa jurídica de direito privado`, c.documento?`inscrita no CNPJ sob o n.º ${c.documento}`:'', c.endereco?`com sede na ${c.endereco}`:'', rep?`neste ato representada por ${repTxt}`:''].filter(Boolean).join(', ');
+  if(ehMenor(c) || c.incapaz){
+    const id=idadeDe(c.nascimento), relativo = c.incapaz ? false : id>=16;
+    const estado = c.incapaz ? '' : (relativo?'menor púbere':'menor impúbere');
+    const partes=[c.nacionalidade, estado, c.nascimento?`${flex(c,'nascido','nascida','nascido(a)')} em ${fdata(c.nascimento)}`:'', c.documento?`${flex(c,'inscrito','inscrita','inscrito(a)')} no CPF sob o n.º ${c.documento}`:''].filter(Boolean);
+    if(rep) partes.push(`neste ato ${relativo?flex(c,'assistido','assistida','assistido(a)'):flex(c,'representado','representada','representado(a)')} por ${repTxt}`);
+    else if(c.endereco) partes.push(`${flex(c,'residente e domiciliado','residente e domiciliada','residente e domiciliado(a)')} na ${c.endereco}`);
+    return partes.join(', ');
+  }
+  return qualificacaoPF(c);
+}
+function assinatura(c){
+  const rep=byId(S.clientes,c.representante_id); if(!rep || !precisaRep(c)) return c.nome;
+  if((c.tipo||'PF')==='PJ') return `${c.nome}\n${rep.nome} (${(c.representante_qualidade||'representante legal').replace(/^(seu|sua) /,'')})`;
+  const relativo = !c.incapaz && (idadeDe(c.nascimento)??0)>=16;
+  return `${c.nome}\n${relativo?flex(c,'assistido','assistida','assistido(a)'):flex(c,'representado','representada','representado(a)')} por ${rep.nome}`;
+}
 window.formCliente = (id, aoSalvar) => {
   const c = id ? byId(S.clientes,id) : {tipo:'PF',nome:'',genero:'',nacionalidade:'brasileiro(a)',estado_civil:'',profissao:'',rg:'',orgao_rg:'PCMG',documento:'',nascimento:'',telefone:'',email:'',endereco:'',cidade:'',obs:'',ativo:true};
   abrirModal(`<h3>${id?'Editar':'Novo'} cliente</h3>
@@ -329,13 +367,32 @@ window.formCliente = (id, aoSalvar) => {
     <label class="f"><span>UF</span><select id="kUf"><option value="">—</option>${UFS.map(u=>`<option ${(c.uf||'')===u?'selected':''}>${u}</option>`).join('')}</select></label>
     <div class="s2 muted" id="kEndPrev" style="font-size:12.5px;margin:-4px 0 10px"></div>
     ${c.endereco && !c.logradouro ? `<div class="s2 muted" style="font-size:12.5px;margin:-4px 0 10px">Endereço cadastrado antes: ${esc(c.endereco)}</div>`:''}
+    <div class="s2" id="kRepBox" style="border:1px solid #f0d48a;background:#fffaf0;border-radius:8px;padding:10px 12px;margin-bottom:12px">
+      <div id="kRepAviso" style="font-size:13px;margin-bottom:8px"></div>
+      <label class="chk" id="kIncW" style="margin-bottom:8px"><input type="checkbox" id="kInc" ${c.incapaz?'checked':''}> Maior incapaz (curatela ou interdição)</label>
+      <div class="fgrid"><label class="f"><span id="kRepL">Representante legal</span><div class="row"><select id="kRep" class="grow" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><option value="">— escolha —</option>${S.clientes.filter(x=>x.id!==id && (x.tipo||'PF')==='PF').map(x=>`<option value="${x.id}" ${x.id===c.representante_id?'selected':''}>${esc(x.nome)}${x.documento?' · '+esc(x.documento):''}</option>`).join('')}</select><button class="btn sm" type="button" id="kRepNovo">Novo</button></div></label>
+      <label class="f"><span>Qualidade (como aparece no documento)</span><input id="kRepQ" list="dlRepQ" value="${esc(c.representante_qualidade||'')}" placeholder="Ex.: sua mãe, seu sócio-administrador"><datalist id="dlRepQ">${QUALIDADES_REP.map(x=>`<option value="${x}">`).join('')}</datalist></label></div>
+      <div class="muted" style="font-size:12px">O representante é cadastrado como cliente (pessoa física), com os próprios dados. Ele assina os documentos pelo cliente.</div></div>
     <label class="chk s2"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
     <label class="f s2"><span>Observações</span><textarea id="kObs" rows="2">${esc(c.obs||'')}</textarea></label>
   </div>
   <div class="err" id="kErr"></div>
   <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="kDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="kOk">Salvar</button></div>`);
   $('#kTipo').value=c.tipo||'PF'; $('#kGen').value=c.genero||'';
-  const ajusta=()=>{ $('#kDocL').textContent = $('#kTipo').value==='PJ'?'CNPJ':'CPF'; }; $('#kTipo').onchange=ajusta; ajusta();
+  const ajusta=()=>{ const pj=$('#kTipo').value==='PJ'; $('#kDocL').textContent = pj?'CNPJ':'CPF';
+    const idade=idadeDe($('#kNasc').value), menor=!pj && idade!==null && idade<18, inc=!pj && $('#kInc').checked;
+    $('#kIncW').classList.toggle('hidden', pj || menor);
+    const mostra = pj || menor || inc || !!$('#kRep').value;
+    $('#kRepBox').style.display='block';
+    $('#kRepL').textContent = pj?'Sócio / representante que assina':'Representante legal';
+    $('#kRepAviso').innerHTML = pj ? '<b>Pessoa jurídica:</b> informe o sócio ou administrador que representa a empresa e assina os documentos.'
+      : menor ? `<b>Cliente menor de idade (${idade} anos):</b> ${idade>=16?'relativamente incapaz, será <b>assistido</b>':'absolutamente incapaz, será <b>representado</b>'} pelo responsável. Informe quem é.`
+      : inc ? '<b>Maior incapaz:</b> informe o curador.' : 'Se o cliente for menor de idade, preencha a data de nascimento; o sistema pede o representante.';
+    $('#kRepBox').querySelector('.fgrid').style.display = mostra?'':'none';
+    $('#kRepBox').style.borderColor = mostra?'#f0d48a':'var(--line)'; $('#kRepBox').style.background = mostra?'#fffaf0':'#fafbfc';
+    if(pj && !$('#kRepQ').value) $('#kRepQ').value='seu sócio-administrador'; };
+  $('#kTipo').onchange=ajusta; $('#kNasc').addEventListener('change',ajusta); $('#kInc').onchange=ajusta; $('#kRep').onchange=ajusta; ajusta();
+  $('#kRepNovo').onclick=()=>{ const est=coletar(); formCliente(null, novo=>{ formCliente(id, aoSalvar); setTimeout(()=>{ restaurar(est); $('#kRep').innerHTML+= ''; if(![...$('#kRep').options].some(o=>o.value===novo.id)) $('#kRep').add(new Option(novo.nome, novo.id)); $('#kRep').value=novo.id; ajusta(); },50); }); };
   $('#kGen').onchange=()=>{ const g=$('#kGen').value, n=$('#kNac'); if(/^brasileir/.test(n.value)||!n.value) n.value = g==='F'?'brasileira':g==='M'?'brasileiro':'brasileiro(a)'; };
   $('#kDoc').onblur=()=>{ $('#kDoc').value=mascaraDoc($('#kDoc').value); };
   $('#kTel').onblur=()=>{ $('#kTel').value=mascaraTel($('#kTel').value); };
@@ -351,12 +408,15 @@ window.formCliente = (id, aoSalvar) => {
     }catch(e){ $('#kCepSt').textContent='Não foi possível consultar o CEP. Preencha à mão.'; } };
   $('#kCep').addEventListener('blur',buscaCep); $('#kCep').addEventListener('input',()=>{ if($('#kCep').value.replace(/\D/g,'').length===8) buscaCep(); });
   prev();
+  function coletar(){ const o={}; document.querySelectorAll('#modalBox input, #modalBox select, #modalBox textarea').forEach(e=>{ if(e.id) o[e.id]= e.type==='checkbox'?e.checked:e.value; }); return o; }
+  function restaurar(o){ Object.entries(o).forEach(([k,v])=>{ const e=document.getElementById(k); if(!e) return; if(e.type==='checkbox') e.checked=v; else e.value=v; }); }
   $('#kOk').onclick = async () => {
-    const row={tipo:$('#kTipo').value,genero:$('#kGen').value||null,nome:$('#kNome').value.trim(),documento:mascaraDoc($('#kDoc').value.trim())||null,nascimento:$('#kNasc').value||null,rg:$('#kRg').value.trim()||null,orgao_rg:$('#kOrg').value.trim()||null,
+    const row={representante_id:$('#kRep').value||null, representante_qualidade:$('#kRepQ').value.trim()||null, incapaz:$('#kTipo').value==='PF' && $('#kInc').checked, tipo:$('#kTipo').value,genero:$('#kGen').value||null,nome:$('#kNome').value.trim(),documento:mascaraDoc($('#kDoc').value.trim())||null,nascimento:$('#kNasc').value||null,rg:$('#kRg').value.trim()||null,orgao_rg:$('#kOrg').value.trim()||null,
       nacionalidade:$('#kNac').value.trim()||null,estado_civil:$('#kEc').value.trim()||null,profissao:$('#kProf').value.trim()||null,telefone:mascaraTel($('#kTel').value.trim())||null,email:$('#kEmail').value.trim()||null,
       ...lerEnd(), ativo:$('#kAtivo').checked,obs:$('#kObs').value.trim()||null};
     row.endereco = montarEndereco(row) || (c.endereco && !row.logradouro ? c.endereco : null);
     if(!row.nome){ $('#kErr').textContent='Informe o nome.'; return; }
+    if(precisaRep(row) && !row.representante_id && !$('#kOk').dataset.ok){ $('#kErr').innerHTML = (row.tipo==='PJ'?'Pessoa jurídica':'Cliente menor ou incapaz')+' sem representante: os documentos não poderão ser gerados até informar. Clique em Salvar de novo para salvar assim mesmo.'; $('#kOk').dataset.ok='1'; return; }
     const docDig=(row.documento||'').replace(/\D/g,'');
     if(docDig){ const dup=S.clientes.find(x=>x.id!==id && (x.documento||'').replace(/\D/g,'')===docDig); if(dup){ $('#kErr').textContent='Já existe cliente com este CPF/CNPJ: '+dup.nome; return; } }
     let novo;
@@ -745,8 +805,12 @@ VIEWS.p_documentos = () => {
   let cli=null;
   const setCli=c=>{ cli=c; const info=$('#dCliInfo');
     if(!c){ info.textContent=''; $('#dProc').innerHTML='<option value="">—</option>'; return; }
-    const falt=[['documento','CPF'],['rg','RG'],['endereco','endereço'],['estado_civil','estado civil'],['profissao','profissão'],['nacionalidade','nacionalidade']].filter(([k])=>!c[k]).map(x=>x[1]);
-    info.innerHTML = falt.length?`<span class="neg">Faltam no cadastro: ${falt.join(', ')}.</span> <a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}',()=>{S.docPre={cliente_id:'${c.id}',processo_id:$('#dProc').value};render()})">Completar</a>`:'Cadastro completo.';
+    const campos = (c.tipo||'PF')==='PJ' ? [['documento','CNPJ'],['endereco','endereço da sede']] : (ehMenor(c)||c.incapaz) ? [['nascimento','data de nascimento'],['nacionalidade','nacionalidade']] : [['documento','CPF'],['rg','RG'],['endereco','endereço'],['estado_civil','estado civil'],['profissao','profissão'],['nacionalidade','nacionalidade']];
+    const repC=byId(S.clientes,c.representante_id);
+    const falt=campos.filter(([k])=>!c[k]).map(x=>x[1]).concat(repC&&precisaRep(c)?[['documento','CPF'],['rg','RG'],['endereco','endereço'],['estado_civil','estado civil'],['profissao','profissão']].filter(([k])=>!repC[k]).map(x=>x[1]+' do representante'):[]);
+    const rep=byId(S.clientes,c.representante_id);
+    const repInfo = precisaRep(c) ? (rep ? `<div style="margin-top:4px;color:#8a6500"><b>${(c.tipo||'PF')==='PJ'?'Pessoa jurídica':'Cliente '+(c.incapaz?'incapaz':'menor ('+idadeDe(c.nascimento)+' anos)')}</b>: os documentos sairão em nome de ${esc(c.nome)}, ${(c.tipo||'PF')==='PJ'?'representada':'representado(a)'} por ${esc(rep.nome)} (${esc(c.representante_qualidade||'representante legal')}), que assina.</div>` : `<div class="neg" style="margin-top:4px"><b>${(c.tipo||'PF')==='PJ'?'Pessoa jurídica sem sócio/representante':'Cliente menor ou incapaz sem representante'}.</b> Informe no cadastro antes de gerar.</div>`) : '';
+    info.innerHTML = (falt.length?`<span class="neg">Faltam no cadastro: ${falt.join(', ')}.</span> <a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}',()=>{S.docPre={cliente_id:'${c.id}',processo_id:$('#dProc').value};render()})">Completar</a>`:'Cadastro completo.') + repInfo;
     const P=procsDoCli(c.id); $('#dProc').innerHTML='<option value="">—</option>'+P.map(p=>`<option value="${p.id}">${esc(p.acao||'')} ${esc(p.numero||'')}</option>`).join('');
     if(P.length===1) $('#dProc').value=P[0].id; montaCtr(); };
   $('#dCliB').oninput=()=>{ const c=S.clientes.find(x=>x.nome===$('#dCliB').value); if(c||!$('#dCliB').value) setCli(c||null); };
@@ -797,8 +861,9 @@ VIEWS.p_documentos = () => {
   }
   function dadosDoc(){
     if(!cli) throw new Error('Escolha o cliente.');
+    if(precisaRep(cli) && !byId(S.clientes,cli.representante_id)) throw new Error((cli.tipo==='PJ'?'Informe o sócio/representante da empresa':'Informe o representante legal do cliente menor ou incapaz')+' no cadastro do cliente antes de gerar.');
     const p=byId(S.processos,$('#dProc').value), dt=$('#dData').value;
-    const d={nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'',
+    const d={nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli), assinatura:assinatura(cli),
       cidade:$('#dCid').value.trim(),data_extenso:dataExtenso(dt),numero_processo:p?.numero||'',vara:p?.vara||'',parte_contraria:p?.parte_contraria||''};
     ctrTags.forEach(t=>{ const el=$('#c_'+t); if(el && el.type!=='date' && el.type!=='number') d[t]=el.value.trim(); });
     if(ctrTags.has('itens')){
