@@ -786,10 +786,12 @@ function tagsDoModelo(buf){
 const TAGS_CLIENTE = ['nome','nacionalidade','estado_civil','profissao','rg','orgao_rg','cpf','endereco'];
 const TAG_ROTULO = {comarca:'Comarca',objeto:'Objeto (ação / serviço)',instancias:'Instâncias',percentual_exito:'Percentual de êxito',entrada:'Entrada',venc_entrada:'Vencimento da entrada',n_parcelas:'Nº de parcelas',valor_parcela:'Valor de cada parcela',venc_parcela1:'Vencimento da 1ª parcela',forma_pagamento:'Forma de pagamento',desconto:'Desconto condicional',numero_contrato:'Nº do contrato',cidade:'Cidade',numero_processo:'Nº do processo',vara:'Juízo / vara',parte_contraria:'Parte contrária'};
 
-function proximoNumeroContrato(nome){
-  const d=new Date(), mm=String(d.getMonth()+1).padStart(2,'0'), yy=d.getFullYear();
-  const seq=S.contratos.length+1;
-  return `${mm}${yy}${(nome||'X').trim()[0].toUpperCase()}${String(seq).padStart(3,'0')}`;
+/* nº do contrato: ANO.697/SEQ  (ex.: 2026.697/205) · SEQ segue de 1 em 1 a partir do maior já usado (último manual: 204) */
+const CTR_FIXO='697', CTR_ULTIMO_MANUAL=204;
+function proximoNumeroContrato(){
+  let max=CTR_ULTIMO_MANUAL;
+  (S.contratos||[]).forEach(c=>{ const m=String(c.numero||'').match(/\.697\/(\d+)\s*$/); if(m) max=Math.max(max,Number(m[1])); });
+  return `${new Date().getFullYear()}.${CTR_FIXO}/${max+1}`;
 }
 window.gerarPara = (cliId, procId) => { S.docPre={cliente_id:cliId||'', processo_id:procId||''}; S.area='proc'; S.view='p_documentos'; render(); };
 
@@ -872,7 +874,7 @@ VIEWS.p_documentos = () => {
     const p=byId(S.processos,$('#dProc').value);
     const has=t=>ctrTags.has(t);
     let h='<h3>3. Dados do contrato</h3><div class="fgrid">';
-    if(has('numero_contrato')) h+=`<label class="f"><span>Nº do contrato</span><input id="c_numero_contrato" value="${proximoNumeroContrato(cli?.nome)}"></label>`;
+    if(has('numero_contrato')) h+=`<label class="f"><span>Nº do contrato</span><input id="c_numero_contrato" value="${proximoNumeroContrato()}"></label>`;
     if(has('comarca')) h+=`<label class="f"><span>Comarca</span><input id="c_comarca" value="${esc(p?.comarca?(p.comarca+'/MG'):'')}" placeholder="Ex.: Montes Claros/MG"></label>`;
     if(has('objeto')) h+=`<label class="f s2"><span>Objeto (ação / serviço)</span><input id="c_objeto" value="${esc(p?.acao?p.acao.toLowerCase():'')}"></label>`;
     if(has('instancias')) h+=`<label class="f"><span>Instâncias</span><select id="c_instancias"><option>primeira</option><option>primeira e segunda</option><option>primeira, segunda e terceira</option><option>segunda</option><option>terceira</option></select></label>`;
