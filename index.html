@@ -442,6 +442,9 @@ function saldoConta(c){
   return s;
 }
 const ehCompraCartao = l => l.tipo!=='transferencia' && byId(S.contas,l.conta_id)?.tipo==='cartao';
+const limiteUsado = c => -saldoConta(c);
+const limiteDisp = c => c.limite ? Number(c.limite) - limiteUsado(c) : null;
+const linhaCartao = c => `<span class="muted" style="font-size:12.5px">usado ${brl(limiteUsado(c))}</span> · <b class="${limiteDisp(c)!=null&&limiteDisp(c)<0?'neg':''}">${limiteDisp(c)!=null?brl(limiteDisp(c))+' disponível':'sem limite cadastrado'}</b>`;
 function statusL(l){
   if(l.pago) return {cls:'ok', t: l.tipo==='receita'?'Recebido':'Pago'};
   if(ehCompraCartao(l)) return (l.vencimento||l.data)<hoje() ? {cls:'late', t:'Fatura vencida'} : {cls:'wait', t:'Na fatura'};
@@ -591,7 +594,8 @@ WIDGETS.fin = {
   graf_cat_rec:{t:'Gráfico: receitas do mês por categoria',tam:'card',f:()=>`<h3>Receitas do mês por categoria</h3><div class="chart-box"><canvas></canvas></div>`, depois:(c,el)=>graficoCat(el,'receita')},
   prox_venc:{t:'Lista: próximos vencimentos',tam:'card',f:()=>{ const {pend}=finBase(); const prox=pend.filter(l=>(l.vencimento||l.data)>=hoje()).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data)).slice(0,8); return `<h3>Próximos vencimentos</h3>${prox.length?prox.map(itemPend).join(''):'<div class="empty">Nada pendente.</div>'}`; }},
   lista_venc:{t:'Lista: vencidos',tam:'card',f:()=>{ const {venc}=finBase(); return `<h3 class="${venc.length?'neg':''}">Vencidos</h3>${venc.slice(0,10).map(itemPend).join('')||'<div class="empty">Nada vencido.</div>'}`; }},
-  saldos:{t:'Lista: saldos por conta',tam:'card',f:()=>`<h3>Saldos por conta</h3>${contasE().filter(c=>c.ativo).map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} <span class="muted">· ${tipoContaNome(c.tipo)}</span></span><b class="${saldoConta(c)<0?'neg':''}">${brl(saldoConta(c))}</b></div>`).join('') || '<div class="empty">Cadastre suas contas em "Contas e categorias".</div>'}`},
+  saldos:{t:'Lista: saldos por conta',tam:'card',f:()=>`<h3>Saldos por conta</h3>${contasE().filter(c=>c.ativo).map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} <span class="muted">· ${tipoContaNome(c.tipo)}</span></span>${c.tipo==='cartao'?`<span>${linhaCartao(c)}</span>`:`<b class="${saldoConta(c)<0?'neg':''}">${brl(saldoConta(c))}</b>`}</div>`).join('') || '<div class="empty">Cadastre suas contas em "Contas e categorias".</div>'}`},
+  cartoes_lim:{t:'Lista: limite dos cartões',tam:'card',f:()=>{ const cs=contasE().filter(c=>c.ativo&&c.tipo==='cartao'); return `<h3>Limite dos cartões</h3>${cs.map(c=>{ const u=limiteUsado(c), L=Number(c.limite)||0, pct=L?Math.min(100,Math.max(0,u/L*100)):0; return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
   atraso_cli:{t:'Lista: clientes em atraso',tam:'card',ok:()=>S.escopo==='escritorio',f:()=>{ const {venc}=finBase(); const por={}; venc.filter(l=>l.tipo==='receita').forEach(l=>{ const k=l.cliente_id||'—'; por[k]=(por[k]||0)+Number(l.valor); });
     return `<h3>Clientes em atraso</h3>${Object.entries(por).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([id,v])=>`<div class="list-item"><span class="grow">${esc(id==='—'?'Sem cliente':nomeCli(id))}</span><b class="neg">${brl(v)}</b></div>`).join('')||'<div class="empty">Ninguém em atraso.</div>'}`; }},
 };
@@ -603,7 +607,7 @@ function graficoCat(el, tipo){
   graficos.push(new Chart(el.querySelector('canvas'),{type:'doughnut',data:{labels:pares.map(p=>p[0]),datasets:[{data:pares.map(p=>p[1]),backgroundColor:pares.map((p,i)=>p[0]==='Outras'&&i===7?OUTROS:CORES[i]),borderColor:'#fff',borderWidth:2}]},
     options:{maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right',labels:{boxWidth:10,color:'#5f6670'}},tooltip:{callbacks:{label:c=>' '+c.label+': '+brl(c.raw)}}}}}));
 }
-const PADRAO_FIN = ['saldo','rec_mes','desp_mes','res_mes','a_receber','a_pagar','vencidos','graf_fluxo','graf_cat','prox_venc','saldos'].map(id=>({id}));
+const PADRAO_FIN = ['saldo','rec_mes','desp_mes','res_mes','a_receber','a_pagar','vencidos','graf_fluxo','graf_cat','prox_venc','saldos','cartoes_lim'].map(id=>({id}));
 PAINEL_PADRAO.pessoal = PADRAO_FIN; PAINEL_PADRAO.escritorio = PADRAO_FIN.concat([{id:'atraso_cli'}]);
 function finFiltrar(c){
   let L=lancE().filter(l=>l.tipo!=='transferencia'); const h=hoje();
@@ -1269,7 +1273,7 @@ window.exportarRelatorio = (ctx='rel') => {
 VIEWS.cadastros = () => {
   $('#view').innerHTML = `<div class="grid g2">
   <div class="card"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">Contas e cartões</h3><button class="btn sm pri" onclick="formConta()">+ Conta</button></div>
-    ${contasE().map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} ${!c.ativo?'<span class="pill neu">inativa</span>':''}<br><span class="muted">${tipoContaNome(c.tipo)}</span></span><b>${brl(saldoConta(c))}</b><button class="btn sm" onclick="formConta('${c.id}')">Editar</button></div>`).join('')||'<div class="empty">Nenhuma conta.</div>'}</div>
+    ${contasE().map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} ${!c.ativo?'<span class="pill neu">inativa</span>':''}<br><span class="muted">${tipoContaNome(c.tipo)}</span></span>${c.tipo==='cartao'?`<span>${linhaCartao(c)}</span>`:`<b>${brl(saldoConta(c))}</b>`}<button class="btn sm" onclick="formConta('${c.id}')">Editar</button></div>`).join('')||'<div class="empty">Nenhuma conta.</div>'}</div>
   <div class="card"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">Categorias</h3><button class="btn sm pri" onclick="formCat()">+ Categoria</button></div>
     ${['receita','despesa'].map(t=>`<div class="muted" style="margin:10px 0 2px;font-size:12px;text-transform:uppercase">${t==='receita'?'Receitas':'Despesas'}</div>`+catsE(t).map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)}</span><button class="btn sm" onclick="formCat('${c.id}')">Editar</button></div>`).join('')).join('')}</div>
   </div>`;
@@ -1319,7 +1323,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f s2" id="wFav"><span id="lFavLbl">Favorecido</span><input id="lFav" list="dlFav" autocomplete="off" value="${esc(nomeFav(l.favorecido_id))}" placeholder="Digite o nome; se for novo, será cadastrado"><datalist id="dlFav">${favsE().map(f=>`<option value="${esc(f.nome)}">`).join('')}</datalist></label>
     <label class="f"><span>Valor (R$)</span><input id="lValor" type="number" step="0.01" min="0" value="${l.valor}"></label>
     <label class="f"><span id="lDataLbl">Data</span><input id="lData" type="date" min="2000-01-01" max="2100-12-31" value="${l.data}"></label>
-    <label class="f"><span id="lContaLbl">Conta</span><select id="lConta"><option value="">—</option>${optContas(l.conta_id)}</select></label>
+    <label class="f"><span id="lContaLbl">Conta</span><select id="lConta"><option value="">—</option>${optContas(l.conta_id)}</select><small id="lLimite" class="muted hidden" style="display:block;margin-top:3px;font-size:12px"></small></label>
     <label class="f" id="wDestino"><span>Conta de destino</span><select id="lDestino"><option value="">—</option>${optTodas(l.conta_destino_id)}</select></label>
     <label class="f" id="wCat"><span>Categoria</span><select id="lCat"></select></label>
     <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" min="2000-01-01" max="2100-12-31" value="${l.vencimento||''}"></label>
@@ -1351,6 +1355,7 @@ window.formLanc = (id, pre={}) => {
     $('#lCat').innerHTML='<option value="">Sem categoria</option>'+catsE(tipo==='transferencia'?null:tipo).map(c=>`<option value="${c.id}" ${c.id===cat?'selected':''}>${esc(c.nome)}</option>`).join('');
     if(isEsc){ $('#wNat').classList.toggle('hidden',tipo!=='receita'); $('#wReemb').classList.toggle('hidden',tipo!=='despesa'); $('#wCli').classList.toggle('hidden',tr); $('#wProc').classList.toggle('hidden',tr); }
     const cartao = byId(S.contas,$('#lConta').value)?.tipo==='cartao';
+    { const cc=byId(S.contas,$('#lConta').value), h=$('#lLimite'); if(cartao && !tr){ const d=limiteDisp(cc); h.textContent = d!=null ? 'Limite disponível: '+brl(d)+' de '+brl(cc.limite) : 'Cartão sem limite cadastrado'; h.classList.remove('hidden'); } else h.classList.add('hidden'); }
     if(cartao && !tr){ $('#wVenc').classList.add('hidden'); $('#wPago').classList.add('hidden'); $('#lDataLbl').textContent='Data da compra'; } else $('#lDataLbl').textContent= tr?'Data':'Data (competência)';
   };
   const pintarProc = () => { if(!isEsc) return; const cli=$('#lCli').value; $('#lProc').innerHTML='<option value="">—</option>'+S.processos.filter(p=>p.cliente_id===cli).map(p=>`<option value="${p.id}" ${p.id===l.processo_id?'selected':''}>${esc(p.numero||p.descricao)}</option>`).join(''); };
