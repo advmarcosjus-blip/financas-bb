@@ -232,7 +232,7 @@ VIEWS.p_clientes = () => {
   $('#view').innerHTML = `<div class="filters">
     <input id="cfB" data-fid="cfB" placeholder="Buscar por nome, CPF, telefone, cidade, e-mail..." value="${esc(CF.busca)}" style="min-width:300px">
     <span class="grow"></span><span class="muted" id="cfN"></span>
-    <button class="btn" onclick="exportarClientes()">Exportar Excel</button><button class="btn" onclick="window.print()">PDF / imprimir</button></div>
+    <button class="btn" onclick="exportarClientes('excel')">Exportar Excel</button><button class="btn" onclick="exportarClientes('pdf')">PDF / imprimir</button></div>
   ${caixaFiltros('cli', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
     ${sel('cfA',[['1','Ativos'],['0','Inativos'],['','Ativos e inativos']],CF.ativo)}
     ${sel('cfT',[['','PF e PJ'],['PF','Pessoa física'],['PJ','Pessoa jurídica']],CF.tipo)}
@@ -277,26 +277,92 @@ VIEWS.p_clientes = () => {
   pintar(); $('#cfB').focus();
 };
 let CLI_FILTRADOS=[];
-window.exportarClientes = () => {
-  const C=CLI_FILTRADOS, h=hoje(); if(!C.length){ toast('Nenhum cliente na lista para exportar.'); return; }
-  const rep=c=>byId(S.clientes,c.representante_id);
-  const rows=C.map(c=>{ const P=procsDoCli(c.id), ab=S.lanc.filter(l=>l.cliente_id===c.id&&l.tipo==='receita'&&!l.pago);
-    const r={'Nome':c.nome,'Tipo':c.tipo||'PF','CPF / CNPJ':c.documento||'','RG':c.rg||'','Órgão RG':c.orgao_rg||'','Nascimento':fdata(c.nascimento)||'',
-      'Nacionalidade':generoTexto(c,c.nacionalidade||''),'Estado civil':generoTexto(c,c.estado_civil||''),'Profissão':generoTexto(c,c.profissao||''),
-      'Telefone':c.telefone||'','E-mail':c.email||'','Endereço':c.endereco||montarEndereco(c)||'','Bairro':c.bairro||'','Cidade':c.cidade||'','UF':c.uf||'','CEP':c.cep||'',
-      'Representante':rep(c)?.nome||'','Qualidade do representante':c.representante_qualidade||'',
-      'Processos (total)':P.length,'Processos ativos':P.filter(procAtivo).length,'Nº dos processos':P.map(p=>p.numero).filter(Boolean).join('; '),
-      'Situação':c.ativo===false?'Inativo':'Ativo','Cadastrado em':fdata((c.created_at||'').slice(0,10)),'Observações':c.obs||''};
-    if(verFin()){ r['A receber (R$)']=Math.round(ab.reduce((a,l)=>a+Number(l.valor),0)*100)/100; r['Em atraso (R$)']=Math.round(ab.filter(l=>(l.vencimento||l.data)<h).reduce((a,l)=>a+Number(l.valor),0)*100)/100; }
-    return r; });
-  const wb=XLSX.utils.book_new();
-  const ws=XLSX.utils.json_to_sheet(rows); ws['!cols']=Object.keys(rows[0]).map(k=>({wch:Math.min(45,Math.max(k.length+2,...rows.map(r=>String(r[k]??'').length+1)))}));
-  XLSX.utils.book_append_sheet(wb, ws, 'Clientes');
-  const P0=CF0(), nomes={ativo:'Situação',tipo:'Tipo',cidade:'Cidade',uf:'UF',comProc:'Processos',aReceber:'Valores',etq:'Etiqueta',cad:'Cadastro (dias)',aniv:'Aniversário',rep:'Representação',busca:'Busca'};
-  const filtros=Object.keys(nomes).filter(k=>CF[k]!==P0[k]&&CF[k]!=='').map(k=>[nomes[k],String(CF[k])]);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Relatório de clientes · Barbosa e Biondi Advogados'],['Gerado em',new Date().toLocaleString('pt-BR')],['Total de clientes',C.length],[],['Filtros aplicados']].concat(filtros.length?filtros:[['(nenhum além do padrão: só ativos)']])), 'Filtros');
-  XLSX.writeFile(wb, `Clientes ${h}.xlsx`);
-};
+/* colunas disponíveis para exportar/imprimir a lista de clientes */
+function colunasCliente(){
+  const h=hoje(), rep=c=>byId(S.clientes,c.representante_id), ab=c=>S.lanc.filter(l=>l.cliente_id===c.id&&l.tipo==='receita'&&!l.pago);
+  const cols=[
+    ['nome','Nome',c=>c.nome],['tipo','Tipo',c=>c.tipo||'PF'],['doc','CPF / CNPJ',c=>c.documento||''],['rg','RG',c=>[c.rg,c.orgao_rg].filter(Boolean).join(' ')],
+    ['nasc','Nascimento',c=>fdata(c.nascimento)||''],['nac','Nacionalidade',c=>generoTexto(c,c.nacionalidade||'')],['ec','Estado civil',c=>generoTexto(c,c.estado_civil||'')],
+    ['prof','Profissão',c=>generoTexto(c,c.profissao||'')],['tel','Telefone',c=>c.telefone||''],['email','E-mail',c=>c.email||''],
+    ['end','Endereço',c=>c.endereco||montarEndereco(c)||''],['cid','Cidade/UF',c=>[c.cidade,c.uf].filter(Boolean).join('/')],['cep','CEP',c=>c.cep||''],
+    ['rep','Representante',c=>rep(c)?[rep(c).nome,c.representante_qualidade].filter(Boolean).join(' · '):''],
+    ['nproc','Processos',c=>procsDoCli(c.id).length],['nativ','Processos ativos',c=>procsDoCli(c.id).filter(procAtivo).length],
+    ['nums','Nº dos processos',c=>procsDoCli(c.id).map(p=>p.numero).filter(Boolean).join('; ')],
+    ['sit','Situação',c=>c.ativo===false?'Inativo':'Ativo'],['cad','Cadastrado em',c=>fdata((c.created_at||'').slice(0,10))],['obs','Observações',c=>c.obs||'']];
+  if(verFin()) cols.push(['arec','A receber',c=>Math.round(ab(c).reduce((a,l)=>a+Number(l.valor),0)*100)/100,true],['atr','Em atraso',c=>Math.round(ab(c).filter(l=>(l.vencimento||l.data)<h).reduce((a,l)=>a+Number(l.valor),0)*100)/100,true]);
+  return cols;
+}
+const COLS_PRESET={contato:['nome','doc','tel','email','cid'],cadastro:['nome','doc','rg','nasc','ec','prof','end'],processos:['nome','doc','nativ','nums'],financeiro:['nome','doc','tel','arec','atr'],tudo:null};
+function filtrosClienteTexto(){ const P0=CF0(), nomes={ativo:'Situação',tipo:'Tipo',cidade:'Cidade',uf:'UF',comProc:'Processos',aReceber:'Valores',etq:'Etiqueta',cad:'Cadastro (dias)',aniv:'Aniversário',rep:'Representação',busca:'Busca'};
+  const vals={ativo:{'1':'ativos','0':'inativos','':'ativos e inativos'},comProc:{sim:'com processo ativo',qualquer:'com algum processo',nao:'sem processos'},aReceber:{sim:'com valores a receber',atraso:'com parcelas em atraso'},aniv:{mes:'aniversariantes do mês',prox:'aniversário nos próximos 15 dias'}};
+  return Object.keys(nomes).filter(k=>CF[k]!==P0[k]||k==='ativo').filter(k=>CF[k]!==''||k==='ativo').map(k=>nomes[k]+': '+(vals[k]?.[CF[k]]??CF[k])).join(' · '); }
+/* ===== relatório de lista (clientes, processos): escolha de colunas, Excel ou PDF com layout próprio ===== */
+function relatorioLista({modo, itens, cols, presets, filtrosTxt, lsKey, padrao, titulo, arquivo, largas=[]}){
+  if(!itens.length){ toast('Nenhum item na lista para exportar.'); return; }
+  let sel=lsGet(lsKey,padrao).split(',').filter(k=>cols.some(c=>c[0]===k));
+  abrirModal(`<h3>${modo==='pdf'?'Imprimir / PDF':'Exportar Excel'} · ${itens.length} ${esc(titulo.toLowerCase().replace('relatório de ',''))}</h3>
+  <p class="muted" style="margin-top:0;font-size:12.5px">${esc(filtrosTxt)}</p>
+  <div class="row" style="margin-bottom:8px;flex-wrap:wrap"><span class="muted">Modelos:</span>${presets.map(([k,t])=>`<button class="btn sm" type="button" data-cp="${k}">${t}</button>`).join('')}<button class="btn sm" type="button" data-cp="*">Todas as colunas</button></div>
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 12px" id="cpBox">${cols.map(([k,t])=>`<label class="chk" style="margin:2px 0"><input type="checkbox" value="${k}" ${sel.includes(k)?'checked':''}> ${esc(t)}</label>`).join('')}</div>
+  ${modo==='pdf'?`<div class="row" style="margin-top:12px;flex-wrap:wrap"><span class="muted">Página:</span><label class="chk" style="margin:0"><input type="radio" name="cpOri" value="auto" checked> Automática</label><label class="chk" style="margin:0"><input type="radio" name="cpOri" value="portrait"> Retrato</label><label class="chk" style="margin:0"><input type="radio" name="cpOri" value="landscape"> Paisagem</label></div>`:''}
+  <div class="err" id="cpErr"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="cpOk">${modo==='pdf'?'Gerar PDF / imprimir':'Baixar Excel'}</button></div>`,{medio:true});
+  document.querySelectorAll('[data-cp]').forEach(b=>b.onclick=()=>{ const k=b.dataset.cp, p=k==='*'?null:(presets.find(x=>x[0]===k)||[])[2]; document.querySelectorAll('#cpBox input').forEach(i=>i.checked=!p||p.includes(i.value)); });
+  $('#cpOk').onclick=()=>{
+    const ks=[...document.querySelectorAll('#cpBox input:checked')].map(i=>i.value); if(!ks.length){ $('#cpErr').textContent='Escolha ao menos uma coluna.'; return; }
+    lsSet(lsKey,ks.join(',')); const usa=cols.filter(c=>ks.includes(c[0]));
+    if(modo==='excel'){
+      const rows=itens.map(x=>Object.fromEntries(usa.map(([k,t,f])=>[t,f(x)])));
+      const wb=XLSX.utils.book_new(); const ws=XLSX.utils.json_to_sheet(rows);
+      ws['!cols']=usa.map(([k,t])=>({wch:Math.min(50,Math.max(t.length+2,...rows.map(r=>String(r[t]??'').length+1)))}));
+      XLSX.utils.book_append_sheet(wb,ws,arquivo.slice(0,30));
+      XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([[titulo+' · Barbosa e Biondi Advogados'],['Gerado em',new Date().toLocaleString('pt-BR')],['Total',itens.length],['Filtros',filtrosTxt]]),'Filtros');
+      XLSX.writeFile(wb,`${arquivo} ${hoje()}.xlsx`); modalSujo=false; fecharModal(); return;
+    }
+    let ori=document.querySelector('input[name=cpOri]:checked').value; if(ori==='auto') ori=usa.length>5||ks.some(k=>largas.includes(k))?'landscape':'portrait';
+    const td=(v,num)=>`<td class="${num?'n':''}">${num?(v===''||v==null?'':brl(v)):esc(String(v??''))}</td>`;
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(arquivo)} ${hoje()}</title><style>
+      @page{size:A4 ${ori};margin:12mm}
+      body{font-family:"Segoe UI",system-ui,sans-serif;color:#1d2430;font-size:${usa.length>7?'9':'10.5'}pt;margin:0}
+      header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #173b7d;padding-bottom:8px;margin-bottom:10px}
+      header img{height:34px} header h1{font-size:14pt;margin:0;color:#173b7d} header .sub{font-size:8.5pt;color:#5f6670}
+      table{width:100%;border-collapse:collapse} thead{display:table-header-group}
+      th{background:#eef2f8;color:#173b7d;text-align:left;font-size:8pt;text-transform:uppercase;letter-spacing:.03em;padding:5px 6px;border-bottom:1px solid #c9d3e3}
+      td{padding:4px 6px;border-bottom:1px solid #e6e9ef;vertical-align:top} tr{page-break-inside:avoid} tbody tr:nth-child(even) td{background:#fafbfd}
+      td:first-child{font-weight:600;white-space:nowrap} td.n,th.n{text-align:right;white-space:nowrap}
+      footer{margin-top:8px;font-size:8pt;color:#8a919b}
+    </style></head><body>
+      <header><img src="${location.origin+location.pathname.replace(/[^/]*$/,'')}logo.png"><div><h1>${esc(titulo)}</h1><div class="sub">${itens.length} registro(s) · ${esc(filtrosTxt)} · gerado em ${new Date().toLocaleString('pt-BR')}</div></div></header>
+      <table><thead><tr>${usa.map(([k,t,f,num])=>`<th class="${num?'n':''}">${esc(t)}</th>`).join('')}</tr></thead>
+      <tbody>${itens.map(x=>`<tr>${usa.map(([k,t,f,num])=>td(f(x),num)).join('')}</tr>`).join('')}</tbody></table>
+      <footer>Barbosa e Biondi Advogados · documento de uso interno, contém dados pessoais (LGPD)</footer></body></html>`;
+    modalSujo=false; fecharModal();
+    const fr=document.createElement('iframe'); fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(fr);
+    fr.contentDocument.open(); fr.contentDocument.write(html); fr.contentDocument.close();
+    const go=()=>{ fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(()=>fr.remove(),60000); };
+    const img=fr.contentDocument.querySelector('img'); if(img && !img.complete){ img.onload=go; img.onerror=go; } else setTimeout(go,200);
+  };
+}
+window.exportarClientes = (modo='pdf') => relatorioLista({modo, itens:CLI_FILTRADOS, cols:colunasCliente(),
+  presets:[['contato','Contatos',COLS_PRESET.contato],['cadastro','Dados cadastrais',COLS_PRESET.cadastro],['processos','Processos',COLS_PRESET.processos],...(verFin()?[['financeiro','Financeiro',COLS_PRESET.financeiro]]:[])],
+  filtrosTxt:filtrosClienteTexto(), lsKey:'fbb_cli_cols', padrao:'nome,doc,tel,cid,nativ', titulo:'Relatório de clientes', arquivo:'Clientes', largas:['end','nums','rep']});
+/* processos */
+let PROC_FILTRADOS=[];
+function colunasProcesso(){
+  const proxEv=p=>(S.eventos||[]).filter(e=>e.processo_id===p.id&&!e.concluido&&e.data>=hoje()).sort((a,b)=>a.data.localeCompare(b.data))[0];
+  return [
+    ['num','Número',p=>p.numero||'sem nº'],['cli','Cliente',p=>nomeCli(p.cliente_id)],['acao','Ação / classe',p=>p.acao||''],['polo','Polo do cliente',p=>p.polo||''],
+    ['parte','Parte contrária',p=>p.parte_contraria||''],['sit','Situação',p=>STATUS_PROC[p.status]||p.status||''],['sis','Sistema',p=>p.sistema||''],['trib','Tribunal',p=>p.tribunal||''],
+    ['com','Comarca',p=>p.comarca||''],['vara','Juízo / vara',p=>p.vara||''],['dist','Distribuição',p=>fdata(p.distribuicao)||''],['valor','Valor da causa',p=>p.valor_causa==null?'':Number(p.valor_causa),true],
+    ['etq','Etiquetas',p=>(p.etiquetas||[]).join(', ')],['sig','Segredo de justiça',p=>p.segredo?'Sim':''],['vinc','Números vinculados',p=>(p.numeros_vinculados||[]).map(v=>typeof v==='string'?v:[v.numero,v.tipo].filter(Boolean).join(' ')).join('; ')],
+    ['uand','Último andamento',p=>{ const a=ultimoAnd(p.id); return a?fdata(a.data)+' · '+(a.descricao||a.tipo||''):''; }],
+    ['prox','Próximo prazo/compromisso',p=>{ const e=proxEv(p); return e?fdata(e.data)+' · '+(e.titulo||''):''; }],['obs','Observações',p=>p.obs||'']];
+}
+function filtrosProcessoTexto(){ const P0=PF0(), nomes={status:'Situação',cliente:'Cliente',comarca:'Comarca',tribunal:'Tribunal',sistema:'Sistema',polo:'Polo',etqs:'Etiquetas',sigilo:'Sigilo',distDe:'Distribuídos de',distAte:'até',semAnd:'Sem andamento (dias)',prazo:'Prazos',numero:'Número',busca:'Busca'};
+  return Object.keys(nomes).filter(k=>JSON.stringify(PF[k])!==JSON.stringify(P0[k])||k==='status').map(k=>{ let v=PF[k]; if(k==='cliente') v=nomeCli(v); else if(k==='status') v=v==='ativos'?'ativos':v===''?'todas':(STATUS_PROC[v]||v); else if(Array.isArray(v)) v=v.join(', '); else if(/^\d{4}-\d\d-\d\d$/.test(v)) v=fdata(v); return v===''?null:nomes[k]+': '+v; }).filter(Boolean).join(' · '); }
+window.exportarProcessos = (modo='pdf') => relatorioLista({modo, itens:PROC_FILTRADOS, cols:colunasProcesso(),
+  presets:[['basico','Básico',['num','cli','acao','sit','com']],['forum','Fórum',['num','cli','trib','com','vara','sis']],['andamento','Andamento',['num','cli','sit','uand','prox']],['partes','Partes',['num','cli','polo','parte','acao']]],
+  filtrosTxt:filtrosProcessoTexto(), lsKey:'fbb_proc_cols', padrao:'num,cli,acao,sit,com', titulo:'Relatório de processos', arquivo:'Processos', largas:['vara','uand','prox','vinc','obs','parte']});
 window.abrirCliente = id => { S.cliAtual=id; S.view='p_cliente'; render(); window.scrollTo(0,0); };
 
 VIEWS.p_cliente = () => {
@@ -498,7 +564,8 @@ VIEWS.p_processos = () => {
   const clis=S.clientes.filter(c=>procsDoCli(c.id).length).sort((a,b)=>a.nome.localeCompare(b.nome));
   $('#view').innerHTML = `<div class="filters">
     <input id="pfB" placeholder="Buscar nº, ação, cliente, parte contrária, vara..." value="${esc(PF.busca)}" style="min-width:300px">
-    <span class="grow"></span><span class="muted" id="pfN"></span></div>
+    <span class="grow"></span><span class="muted" id="pfN"></span>
+    <button class="btn" onclick="exportarProcessos('excel')">Exportar Excel</button><button class="btn" onclick="exportarProcessos('pdf')">PDF / imprimir</button></div>
   ${caixaFiltros('proc', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
     ${sel('pfS',[['ativos','Ativos'],['','Todas as situações']].concat(Object.entries(STATUS_PROC)),PF.status)}
     ${sel('pfCl',[['','Todos os clientes']].concat(clis.map(c=>[c.id,c.nome])),PF.cliente)}
@@ -535,7 +602,7 @@ VIEWS.p_processos = () => {
     if(b) P=P.filter(p=>((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||'')).toLowerCase().includes(b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
     const dt=p=>p.distribuicao||p.created_at.slice(0,10), ua=p=>ultimoAnd(p.id)?.data||'';
     P.sort(PF.ordem==='dist'?(a,b)=>dt(a).localeCompare(dt(b)):PF.ordem==='and'?(a,b)=>ua(b).localeCompare(ua(a)):PF.ordem==='cliente'?(a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)):PF.ordem==='numero'?(a,b)=>(a.numero||'~').localeCompare(b.numero||'~'):(a,b)=>dt(b).localeCompare(dt(a)));
-    $('#pfN').textContent=P.length+' processo(s)';
+    $('#pfN').textContent=P.length+' processo(s)'; PROC_FILTRADOS=P;
     $('#pfBody').innerHTML = P.map(p=>{ const u=ultimoAnd(p.id); const inval=p.numero&&!validarCNJ(p.numero);
       return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td>${p.numero?`<b class="num-copiar" title="Clique para copiar" onclick="event.stopPropagation();copiar('${esc(p.numero)}')">${esc(p.numero)} <span class="muted" style="font-weight:400;font-size:11px">⧉</span></b>`:'<b>sem número</b>'}${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>' '+pillEtq(e)).join('')}</td>
       <td>${esc(nomeCli(p.cliente_id))}</td><td>${esc(p.comarca||'')}${p.vara?'<br><span class="muted">'+esc(p.vara)+'</span>':''}</td><td>${esc(p.sistema||'')}${LINK_SISTEMA[p.sistema]?`<br><a class="btn sm" style="margin-top:4px" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="event.stopPropagation();${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir ${esc(p.sistema)}</a>`:''}</td>
