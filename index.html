@@ -1770,6 +1770,16 @@ window.baixar = id => {
 
 /* ================= MODAL ================= */
 let modalSujo=false;
+/* trava contra clique duplo: enquanto o botão da janela está salvando, novos cliques são ignorados */
+document.addEventListener('click', async e => {
+  const btn=e.target.closest('#modalBox .btn'); if(!btn) return;
+  if(btn.dataset.busy){ e.stopImmediatePropagation(); e.preventDefault(); return; }
+  const f=btn.onclick; if(!f || !/async|await|\bq\(|excluir|sb\./.test(f.toString())) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  const txt=btn.innerHTML; btn.dataset.busy='1'; btn.style.opacity='.6'; btn.style.cursor='wait';
+  const t=setTimeout(()=>{ if(btn.dataset.busy) btn.innerHTML='Salvando…'; },250);
+  try{ await f.call(btn,e); } finally { clearTimeout(t); delete btn.dataset.busy; btn.innerHTML=txt; btn.style.opacity=''; btn.style.cursor=''; }
+}, true);
 function abrirModal(html, opts={}){ delete $('#modalBox').dataset.tipo; modalSujo=false; $('#modalBox').classList.toggle('largo',!!opts.largo); $('#modalBox').classList.toggle('medio',!!opts.medio); $('#modalBox').innerHTML=html; $('#modal').classList.remove('hidden'); const f=$('#modalBox').querySelector('input:not([type=checkbox]),select'); if(f) setTimeout(()=>f.focus(),30); }
 window.fecharModal = () => { modalSujo=false; $('#modal').classList.add('hidden'); };
 $('#modalBox').addEventListener('input', () => { modalSujo=true; });
