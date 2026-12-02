@@ -469,7 +469,8 @@ async function carregar(){
 }
 /* despesa/receita fixa mensal sem prazo: mantém lançamentos gerados até 12 meses à frente */
 const REC_HORIZ=12;
-const sufParc = l => l.recorrente ? ` <span class="pill" style="font-size:11px;padding:1px 7px" title="Fixo mensal sem prazo, até cancelar">↻ mensal</span>` : l.total_parcelas>1 ? ` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>` : '';
+const renovar = l => l.tipo==='despesa' && !l.recorrente && l.total_parcelas>1 && l.parcela===l.total_parcelas && /assinatura/i.test(byId(S.categorias,l.categoria_id)?.nome||'');
+const sufParc = l => (renovar(l)?` <span class="pill" style="font-size:11px;padding:1px 7px;background:#fde2e2;color:#b42318;font-weight:700" title="Última parcela da assinatura">RENOVAR</span>`:'') + (l.recorrente ? ` <span class="pill" style="font-size:11px;padding:1px 7px" title="Fixo mensal sem prazo, até cancelar">↻ mensal</span>` : l.total_parcelas>1 ? ` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>` : '');
 async function estenderRecorrentes(){
   const grupos={}; S.lanc.filter(l=>l.recorrente&&l.grupo_id).forEach(l=>(grupos[l.grupo_id]=grupos[l.grupo_id]||[]).push(l));
   const lim=addMeses(hoje(),REC_HORIZ), rows=[];
