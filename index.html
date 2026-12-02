@@ -1713,7 +1713,7 @@ window.formLanc = (id, pre={}) => {
   ${ed&&ed.previsto&&!ed.pago?`<label class="chk"><input type="checkbox" id="lPrev" checked> Previsto: cobrança ainda não ocorreu no cartão (não ocupa o limite). Desmarque para confirmar.</label>`:''}
   ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<label class="chk"><input type="checkbox" id="lTornaFixo"> Tornar fixo mensal sem prazo a partir daqui (repete todo mês até eu encerrar)</label>`:''}
   ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<div class="fgrid" id="wNEd" style="margin-top:-4px"><label class="f"><span>Nº de parcelas</span><input id="lNEd" type="number" min="1" max="120" value="${ed.total_parcelas||1}"></label><div class="muted" style="align-self:end;font-size:12.5px;padding-bottom:12px">${ed.grupo_id?`Esta é a parcela ${ed.parcela}. Aumentar cria novas parcelas no fim; diminuir apaga as últimas em aberto.`:'Aumente para transformar este lançamento em parcelado (o valor acima é o de cada parcela).'}</div></div>`:''}
-  ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, favorecido, categoria e conta ${ed.recorrente?'aos próximos meses (lançamento fixo sem prazo)':`às parcelas seguintes (${ed.parcela}/${ed.total_parcelas})`}</label>`:''}
+  ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, data, favorecido, categoria e conta ${ed.recorrente?'aos próximos meses (lançamento fixo sem prazo)':`às parcelas seguintes (${ed.parcela}/${ed.total_parcelas})`}</label>`:''}
   <div class="err" id="lErr2"></div>
   <div class="modal-actions">${ed?'<button class="btn danger" id="lDel">Excluir</button>':''}${ed&&ed.recorrente?`<button class="btn" onclick="encerrarRecorrencia('${ed.id}')" title="Para de repetir depois deste mês">⏹ Encerrar fixo</button>`:''}${ed?'<span style="margin-right:auto"></span>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="lOk">Salvar</button></div>`);
 
@@ -1783,12 +1783,19 @@ window.formLanc = (id, pre={}) => {
     if(ed){
       if(ed.obs&&ed.obs.startsWith('fatura:')) base.obs=ed.obs;
       if($('#lPrev')) base.previsto=$('#lPrev').checked;
+      const dataAnt=ed.data, vencAnt=ed.vencimento;
       await q(sb.from('lancamentos').update(base).eq('id',ed.id)); Object.assign(ed,base);
       await sincReembolso(ed);
       if(ed.grupo_id && $('#lGrupo')?.checked){
         const seguintes=S.lanc.filter(x=>x.grupo_id===ed.grupo_id && x.parcela>ed.parcela);
         const upd={descricao:desc,valor,categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario};
         if(seguintes.length){ await q(sb.from('lancamentos').update(upd).in('id',seguintes.map(x=>x.id))); seguintes.forEach(x=>Object.assign(x,upd)); }
+        // data (competência/compra) ou vencimento alterados: as parcelas seguintes acompanham, mês a mês
+        if(seguintes.length && (data!==dataAnt || venc!==vencAnt)){
+          await Promise.all(seguintes.map(async x=>{ const k=(x.parcela||0)-(ed.parcela||0), d=addMeses(data,k);
+            const u={data:d, vencimento: ehCartao ? vencFatura(cartao, mesFatura(cartao,d)) : addMeses(venc,k)};
+            await q(sb.from('lancamentos').update(u).eq('id',x.id)); Object.assign(x,u); await sincReembolso(x); }));
+        }
       }
       if($('#lTornaFixo')?.checked) await tornarFixo(ed);
       else if(nNovo!=null && nNovo!==nAtual) await mudarParcelas(ed, nNovo);
