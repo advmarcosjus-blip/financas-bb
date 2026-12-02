@@ -374,6 +374,7 @@ VIEWS.p_cliente = () => {
   const E=S.eventos.filter(e=>!e.concluido && (e.cliente_id===c.id || P.some(p=>p.id===e.processo_id))).sort((a,b)=>a.data.localeCompare(b.data));
   const K=S.contratos.filter(k=>k.cliente_id===c.id);
   const campo=(r,v)=>v?`<div class="list-item"><span class="muted" style="width:150px">${r}</span><span class="grow">${esc(v)}</span></div>`:'';
+  const campoH=(r,v)=>v?`<div class="list-item"><span class="muted" style="width:150px">${r}</span><span class="grow">${v}</span></div>`:''; // valor já montado em HTML
   $('#view').innerHTML = `
   <div class="filters"><button class="btn" onclick="S.view='p_clientes';render()">‹ Clientes</button><span class="grow"></span>
     ${pode('clientes','editar')?`<button class="btn" onclick="formCliente('${c.id}')">Editar cadastro</button>`:''}
@@ -382,7 +383,7 @@ VIEWS.p_cliente = () => {
   <div class="grid g2">
     <div class="card"><h3>Cadastro</h3>
       ${campo('CPF / CNPJ',c.documento)}${campo('RG',c.rg?(c.rg+(c.orgao_rg?' · '+c.orgao_rg:'')):'')}${campo('Nacionalidade',c.nacionalidade)}${campo('Estado civil',c.estado_civil)}${campo('Profissão',c.profissao)}
-      ${campo('Nascimento',fdata(c.nascimento))}${campo('Telefone',c.telefone)}${campo('E-mail',c.email)}${campo('Endereço',c.endereco)}${campo('Cidade',c.cidade)}${campo('Observações',c.obs)}${precisaRep(c)?campo((c.tipo||'PF')==='PJ'?'Representante (assina)':'Representante legal', c.representante_id?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.representante_id}')">${esc(nomeCli(c.representante_id))}</a> · ${esc(c.representante_qualidade||'')}`:'<span class="neg">não informado</span>'):''}${S.clientes.some(x=>x.representante_id===c.id)?campo('Representa',S.clientes.filter(x=>x.representante_id===c.id).map(x=>`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${x.id}')">${esc(x.nome)}</a>`).join(', ')):''}
+      ${campo('Nascimento',fdata(c.nascimento))}${campo('Telefone',c.telefone)}${campo('E-mail',c.email)}${campo('Endereço',c.endereco)}${campo('Cidade',c.cidade)}${campo('Observações',c.obs)}${precisaRep(c)?campoH((c.tipo||'PF')==='PJ'?'Representante (assina)':'Representante legal', c.representante_id?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.representante_id}')">${esc(nomeCli(c.representante_id))}</a> · ${esc(c.representante_qualidade||'')}`:'<span class="neg">não informado</span>'):''}${S.clientes.some(x=>x.representante_id===c.id)?campoH('Representa',S.clientes.filter(x=>x.representante_id===c.id).map(x=>`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${x.id}')">${esc(x.nome)}</a>`).join(', ')):''}
       ${!c.cpf && !c.documento?'<p class="muted">Cadastro incompleto: preencha CPF, RG e endereço para gerar documentos.</p>':''}</div>
     <div>
       <div class="card"><h3>Processos (${P.length})</h3>${P.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><span class="grow"><b>${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(p.numero||'sem número')}${p.comarca?' · '+esc(p.comarca):''}</span></span>${pillStatus(p.status)}</div>`).join('')||'<div class="empty">Nenhum processo.</div>'}</div>
@@ -527,12 +528,18 @@ window.formCliente = (id, aoSalvar) => {
     });
     return out; };
   const tit=n=>n.toLowerCase().replace(/(^|\s)(\S)/g,(a,b,c)=>b+c.toUpperCase()).replace(/\s(De|Da|Do|Das|Dos|E)\s/g,m=>m.toLowerCase());
+  // nome parecido: mesmas palavras, aceitando 1 letra de diferença em cada uma (ex.: Brant / Brandt)
+  const lev=(a,b)=>{ if(Math.abs(a.length-b.length)>1) return 2; let i=0,j=0,d=0; while(i<a.length&&j<b.length){ if(a[i]===b[j]){i++;j++;continue;} if(++d>1) return 2; if(a.length>b.length) i++; else if(b.length>a.length) j++; else {i++;j++;} } return d+(a.length-i)+(b.length-j); };
+  const parecido=(x,y)=>{ const A=semAc(x).split(' ').filter(w=>w.length>2), B=semAc(y).split(' ').filter(w=>w.length>2); if(!A.length||A.length!==B.length) return semAc(x)===semAc(y); return A.every((w,i)=>lev(w,B[i])<=1); };
+  const aplicar=p=>{ if(!$('#kNome').value.trim()) $('#kNome').value=tit(p.nome);
+    if(p.doc){ $('#kDoc').value=p.doc; $('#kTipo').value=p.tipoDoc==='CNPJ'?'PJ':'PF'; ajusta(); }
+    $('#kPjeLista').innerHTML=`<span style="color:var(--ok,#0a7d24);font-weight:600;font-size:13px">✓ ${p.doc?p.tipoDoc+' de '+esc(p.nome)+' preenchido no campo '+p.tipoDoc+'. Confira e clique em Salvar.':esc(p.nome)+' não tem documento no PJe.'}</span>`;
+    toast(p.doc?p.tipoDoc+' preenchido. Confira e salve.':'Esta parte não tem documento no PJe.'); };
   const pintaPje=()=>{ const P=lerPartes($('#kPjeTxt').value), atual=semAc($('#kNome').value);
-    $('#kPjeLista').innerHTML = P.length ? P.map((p,i)=>`<button type="button" class="btn sm${atual&&(semAc(p.nome)===atual||semAc(p.nome).startsWith(atual)||atual.startsWith(semAc(p.nome)))?' pri':''}" data-i="${i}" title="${esc(p.polo)}">${esc(p.nome)} · ${p.doc?esc(p.tipoDoc+' '+p.doc):'sem documento'}${p.papel?' · '+esc(p.papel.toLowerCase()):''}</button>`).join('') : ($('#kPjeTxt').value.trim()?'<span class="muted" style="font-size:12.5px">Não encontrei partes no texto colado. Copie o quadro inteiro de Polo ativo / Polo passivo.</span>':'');
-    $('#kPjeLista').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ const p=P[+b.dataset.i];
-      if(!$('#kNome').value.trim()) $('#kNome').value=tit(p.nome);
-      if(p.doc){ $('#kDoc').value=p.doc; $('#kTipo').value=p.tipoDoc==='CNPJ'?'PJ':'PF'; ajusta(); }
-      $('#kPjeBox').style.display='none'; toast(p.doc?'Nome e '+p.tipoDoc+' preenchidos. Confira e salve.':'Esta parte não tem documento no PJe.'); }); };
+    const iguais=atual?P.filter(p=>parecido(p.nome,$('#kNome').value)):[];
+    if(iguais.length===1){ aplicar(iguais[0]); return; }
+    $('#kPjeLista').innerHTML = (P.length?'<div style="width:100%;font-size:12.5px;font-weight:600;margin-bottom:2px">Clique na parte que é este cliente:</div>':'') + (P.length ? P.map((p,i)=>`<button type="button" class="btn${atual&&(semAc(p.nome)===atual||semAc(p.nome).startsWith(atual)||atual.startsWith(semAc(p.nome)))?' pri':''}" data-i="${i}" title="${esc(p.polo)}">${esc(p.nome)} · ${p.doc?esc(p.tipoDoc+' '+p.doc):'sem documento'}${p.papel?' · '+esc(p.papel.toLowerCase()):''}</button>`).join('') : '') + (P.length?'':($('#kPjeTxt').value.trim()?'<span class="muted" style="font-size:12.5px">Não encontrei partes no texto colado. Copie o quadro inteiro de Polo ativo / Polo passivo.</span>':''));
+    $('#kPjeLista').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>aplicar(P[+b.dataset.i])); };
   $('#kPjeBtn').onclick=()=>{ const b=$('#kPjeBox'); b.style.display=b.style.display==='none'?'':'none'; if(b.style.display==='') $('#kPjeTxt').focus(); };
   $('#kPjeTxt').addEventListener('input',pintaPje);
   $('#kTipo').onchange=ajusta; $('#kNasc').addEventListener('change',ajusta); $('#kInc').onchange=ajusta; $('#kRep').onchange=ajusta; ajusta();
