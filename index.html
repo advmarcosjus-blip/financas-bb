@@ -493,7 +493,11 @@ const nomeContaA = id => { const c=byId(S.contas,id); return c ? c.nome+(c.escop
 const byId = (arr,id) => arr.find(x=>x.id===id);
 const nomeCat = id => byId(S.categorias,id)?.nome || 'Sem categoria';
 const nomeConta = id => byId(S.contas,id)?.nome || '';
-const nomeCli = id => byId(S.clientes,id)?.nome || '';
+/* nome do cliente para exibir: sempre acompanhado do representante legal (menor, incapaz, PJ) */
+const nomeCliPuro = id => byId(S.clientes,id)?.nome || '';
+const repDeCli = c => c?.representante_id ? byId(S.clientes,c.representante_id) : null;
+const nomeCliExib = c => c ? c.nome + (repDeCli(c) ? ` (rep. ${repDeCli(c).nome})` : '') : '';
+const nomeCli = id => nomeCliExib(byId(S.clientes,id));
 const nomeFav = id => byId(S.favorecidos,id)?.nome || '';
 const favsE = () => S.favorecidos.filter(f=>f.escopo===S.escopo).sort((a,b)=>a.nome.localeCompare(b.nome));
 const dataValida = d => !!d && d >= '2000-01-01' && d <= '2100-12-31';
@@ -1005,7 +1009,7 @@ window.reembolsar = (cliId, lancId) => {
     if(vinc.length){ const u={pago:true,data_pagamento:d,conta_id:$('#rbConta').value||null}; await q(sb.from('lancamentos').update(u).in('id',vinc.map(x=>x.id))); vinc.forEach(x=>Object.assign(x,u)); }
     const semRec=alvo.filter(a=>!S.lanc.some(x=>x.reembolso_de===a.id)); const totalNovo=semRec.reduce((s,l)=>s+Number(l.valor),0);
     if(!totalNovo){ await q(sb.from('lancamentos').update({reembolsado:true}).in('id',alvo.map(l=>l.id))); alvo.forEach(l=>l.reembolsado=true); fecharModal(); toast('Reembolso registrado.'); render(); return; }
-    const rec = {escopo:'escritorio',tipo:'receita',descricao:'Reembolso de custas'+(cli?' · '+nomeCli(cli):''),valor:totalNovo,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:$('#rbConta').value||null,categoria_id:catR?.id||null,cliente_id:cli};
+    const rec = {escopo:'escritorio',tipo:'receita',descricao:'Reembolso de custas'+(cli?' · '+nomeCliPuro(cli):''),valor:totalNovo,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:$('#rbConta').value||null,categoria_id:catR?.id||null,cliente_id:cli};
     const ins = await q(sb.from('lancamentos').insert(rec).select());
     await q(sb.from('lancamentos').update({reembolsado:true}).in('id',alvo.map(l=>l.id)));
     alvo.forEach(l=>l.reembolsado=true); S.lanc=ins.concat(S.lanc);
@@ -1219,7 +1223,7 @@ function painelFiltros(ctx){
   const catsOpt = S.categorias.filter(c=>escs.includes(c.escopo)).sort((a,b)=>a.tipo.localeCompare(b.tipo)||a.nome.localeCompare(b.nome)).map(c=>[c.id,(c.tipo==='receita'?'↑ ':'↓ ')+c.nome+(ambos?` (${c.escopo==='pessoal'?'P':'E'})`:'')]).concat([['∅','Sem categoria']]);
   const contasOpt = S.contas.filter(c=>escs.includes(c.escopo)).map(c=>[c.id,c.nome]).concat([['∅','Sem conta']]);
   const favsOpt = S.favorecidos.filter(c=>escs.includes(c.escopo)).sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>[c.id,c.nome]).concat([['∅','Sem favorecido']]);
-  const clisOpt = S.clientes.map(c=>[c.id,c.nome]).concat([['∅','Sem cliente']]);
+  const clisOpt = S.clientes.map(c=>[c.id,nomeCliExib(c)]).concat([['∅','Sem cliente']]);
   const procsOpt = S.processos.map(p=>[p.id,(p.numero||'sem número')+' · '+nomeCli(p.cliente_id)]).sort((a,b)=>a[1].localeCompare(b[1])).concat([['∅','Sem processo']]);
   const pend = ctx==='pend';
   return caixaFiltros(ctx, `  <div class="card no-print" style="margin-bottom:14px">
@@ -1267,7 +1271,7 @@ VIEWS.relatorios = () => {
   const catsOpt = S.categorias.filter(c=>escs.includes(c.escopo)).sort((a,b)=>a.tipo.localeCompare(b.tipo)||a.nome.localeCompare(b.nome)).map(c=>[c.id,(c.tipo==='receita'?'↑ ':'↓ ')+c.nome+(ambos?` (${c.escopo==='pessoal'?'P':'E'})`:'')]).concat([['∅','Sem categoria']]);
   const contasOpt = S.contas.filter(c=>escs.includes(c.escopo)).map(c=>[c.id,c.nome]).concat([['∅','Sem conta']]);
   const favsOpt = S.favorecidos.filter(c=>escs.includes(c.escopo)).sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>[c.id,c.nome]).concat([['∅','Sem favorecido']]);
-  const clisOpt = S.clientes.map(c=>[c.id,c.nome]).concat([['∅','Sem cliente']]);
+  const clisOpt = S.clientes.map(c=>[c.id,nomeCliExib(c)]).concat([['∅','Sem cliente']]);
   const temEsc = escs.includes('escritorio');
 
   // agrupamento
@@ -1463,7 +1467,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" min="2000-01-01" max="2100-12-31" value="${l.vencimento||''}"></label>
     <label class="chk s2" id="wPago"><input type="checkbox" id="lPago" ${l.pago?'checked':''}> <span id="lPagoLbl">Já foi pago</span></label>
     ${isEsc?`
-    <label class="f" id="wCli"><span>Cliente</span><select id="lCli"><option value="">—</option>${S.clientes.map(c=>`<option value="${c.id}" ${c.id===l.cliente_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
+    <label class="f" id="wCli"><span>Cliente</span><select id="lCli"><option value="">—</option>${S.clientes.map(c=>`<option value="${c.id}" ${c.id===l.cliente_id?'selected':''}>${esc(nomeCliExib(c))}</option>`).join('')}</select></label>
     <label class="f" id="wProc"><span>Processo</span><select id="lProc"></select></label>
     <label class="f" id="wNat"><span>Honorário</span><select id="lNat"><option value="">Não é honorário</option>${Object.entries(NAT).map(([k,v])=>`<option value="${k}" ${l.natureza_honorario===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label class="chk" id="wReemb" style="align-self:end"><input type="checkbox" id="lReemb" ${l.reembolsavel?'checked':''}> Custa reembolsável pelo cliente</label>`:''}
@@ -1670,6 +1674,6 @@ function confirmar(msg, fn, rot='Excluir', cls='danger'){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=45"></script>
+<script src="processos.js?v=46"></script>
 </body>
 </html>

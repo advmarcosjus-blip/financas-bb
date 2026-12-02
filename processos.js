@@ -264,11 +264,11 @@ VIEWS.p_clientes = () => {
     else if(CF.rep==='com') C=C.filter(c=>precisaRep(c));
     if(CF.aniv==='mes') C=C.filter(c=>c.nascimento && c.nascimento.slice(5,7)===h.slice(5,7));
     else if(CF.aniv==='prox') C=C.filter(c=>{ if(!c.nascimento) return false; for(let i=0;i<=15;i++){ if(addDias(h,i).slice(5)===c.nascimento.slice(5)) return true; } return false; });
-    if(b) C=C.filter(c=>(c.nome+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
+    if(b) C=C.filter(c=>(nomeCliExib(c)+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
     C.sort(CF.ordem==='recentes'?(a,b)=>(b.created_at||'').localeCompare(a.created_at||''):CF.ordem==='procs'?(a,b)=>procsDoCli(b.id).length-procsDoCli(a.id).length:(a,b)=>a.nome.localeCompare(b.nome));
     $('#cfN').textContent=C.length+' cliente(s)'; CLI_FILTRADOS=C;
     $('#cfBody').innerHTML = C.map(c=>{ const aR=aRec(c).reduce((s,l)=>s+Number(l.valor),0);
-      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}${c.ativo===false?' <span class="pill neu">inativo</span>':''}${precisaRep(c)?(c.representante_id?` <span class="pill neu" title="Representado por ${esc(nomeCli(c.representante_id))}">${(c.tipo||'PF')==='PJ'?'rep.':'menor'} · ${esc(nomeCli(c.representante_id).split(' ')[0])}</span>`:' <span class="pill late">sem representante</span>'):''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}${c.uf?'/'+esc(c.uf):''}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente com esses filtros.</td></tr>';
+      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}${c.ativo===false?' <span class="pill neu">inativo</span>':''}${precisaRep(c)?(c.representante_id?` <span class="pill neu" title="Representado por ${esc(nomeCli(c.representante_id))}">${(c.tipo||'PF')==='PJ'?'PJ':'menor'}</span><br><span class="muted" style="font-size:12.5px">rep. ${esc(nomeCliPuro(c.representante_id))}${c.representante_qualidade?' ('+esc(c.representante_qualidade)+')':''}</span>`:' <span class="pill late">sem representante</span>'):''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}${c.uf?'/'+esc(c.uf):''}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente com esses filtros.</td></tr>';
   };
   const liga={cfRep:'rep',cfA:'ativo',cfT:'tipo',cfCid:'cidade',cfUf:'uf',cfP:'comProc',cfE:'etq',cfR:'aReceber',cfC:'cad',cfAn:'aniv',cfO:'ordem'};
   Object.entries(liga).forEach(([id,k])=>{ if($('#'+id)) $('#'+id).onchange=()=>{ CF[k]=$('#'+id).value; pintar(); }; });
@@ -281,7 +281,7 @@ let CLI_FILTRADOS=[];
 function colunasCliente(){
   const h=hoje(), rep=c=>byId(S.clientes,c.representante_id), ab=c=>S.lanc.filter(l=>l.cliente_id===c.id&&l.tipo==='receita'&&!l.pago);
   const cols=[
-    ['nome','Nome',c=>c.nome],['tipo','Tipo',c=>c.tipo||'PF'],['doc','CPF / CNPJ',c=>c.documento||''],['rg','RG',c=>[c.rg,c.orgao_rg].filter(Boolean).join(' ')],
+    ['nome','Nome',c=>nomeCliExib(c)],['tipo','Tipo',c=>c.tipo||'PF'],['doc','CPF / CNPJ',c=>c.documento||''],['rg','RG',c=>[c.rg,c.orgao_rg].filter(Boolean).join(' ')],
     ['nasc','Nascimento',c=>fdata(c.nascimento)||''],['nac','Nacionalidade',c=>generoTexto(c,c.nacionalidade||'')],['ec','Estado civil',c=>generoTexto(c,c.estado_civil||'')],
     ['prof','Profissão',c=>generoTexto(c,c.profissao||'')],['tel','Telefone',c=>c.telefone||''],['email','E-mail',c=>c.email||''],
     ['end','Endereço',c=>c.endereco||montarEndereco(c)||''],['cid','Cidade/UF',c=>[c.cidade,c.uf].filter(Boolean).join('/')],['cep','CEP',c=>c.cep||''],
@@ -568,7 +568,7 @@ VIEWS.p_processos = () => {
     <button class="btn" onclick="exportarProcessos('excel')">Exportar Excel</button><button class="btn" onclick="exportarProcessos('pdf')">PDF / imprimir</button></div>
   ${caixaFiltros('proc', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
     ${sel('pfS',[['ativos','Ativos'],['','Todas as situações']].concat(Object.entries(STATUS_PROC)),PF.status)}
-    ${sel('pfCl',[['','Todos os clientes']].concat(clis.map(c=>[c.id,c.nome])),PF.cliente)}
+    ${sel('pfCl',[['','Todos os clientes']].concat(clis.map(c=>[c.id,nomeCliExib(c)])),PF.cliente)}
     ${sel('pfC',[['','Todas as comarcas']].concat(comarcas.map(c=>[c,c])),PF.comarca)}
     ${sel('pfT',[['','Todos os tribunais']].concat(tribunais.map(c=>[c,c])),PF.tribunal)}
     ${sel('pfSi',[['','Todos os sistemas']].concat(SISTEMAS.map(c=>[c,c])),PF.sistema)}
@@ -631,7 +631,7 @@ VIEWS.p_processo = () => {
   let corpo='';
   if(S.procAba==='dados') corpo = `<div class="card">
       ${campo('Número', p.numero?`<b>${esc(p.numero)}</b> <button class="btn sm" onclick="copiar('${esc(p.numero)}')">Copiar</button>${inval?' <span class="pill late">dígito verificador não confere</span>':''}`:'<span class="muted">sem número (aguardando distribuição)</span>')}
-      ${campo('Cliente', c?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.id}')">${esc(c.nome)}</a>`:'')}
+      ${campo('Cliente', c?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.id}')">${esc(nomeCliExib(c))}</a>`:'')}
       ${campo('Polo do cliente', esc(p.polo||''))}${campo('Parte contrária', esc(p.parte_contraria||''))}
       ${campo('Ação / classe', esc(p.acao||''))}${campo('Sistema', esc(p.sistema||'') + (LINK_SISTEMA[p.sistema]?` <a class="btn sm" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir no ${esc(p.sistema)}${p.numero?' (copia o número)':''}</a>`:''))}
       ${campo('Tribunal', esc(p.tribunal||''))}${campo('Comarca', esc(p.comarca||''))}${campo('Juízo / vara', esc(p.vara||''))}
@@ -664,7 +664,7 @@ window.formProcesso = (id, pre={}) => {
   const varas=[...new Set(S.processos.map(x=>x.vara).filter(Boolean))].sort();
   abrirModal(`<h3>${id?'Editar':'Novo'} processo</h3>
   <div class="fgrid">
-    <label class="f s2"><span>Cliente</span><div class="row"><select id="xCli" class="grow" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><option value="">—</option>${S.clientes.filter(c=>c.ativo!==false||c.id===p.cliente_id).map(c=>`<option value="${c.id}" ${c.id===p.cliente_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select>${pode('clientes','editar')?'<button class="btn sm" id="xNovoCli" type="button">Novo</button>':''}</div></label>
+    <label class="f s2"><span>Cliente</span><div class="row"><select id="xCli" class="grow" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><option value="">—</option>${S.clientes.filter(c=>c.ativo!==false||c.id===p.cliente_id).map(c=>`<option value="${c.id}" ${c.id===p.cliente_id?'selected':''}>${esc(nomeCliExib(c))}</option>`).join('')}</select>${pode('clientes','editar')?'<button class="btn sm" id="xNovoCli" type="button">Novo</button>':''}</div></label>
     <label class="f"><span>Número (CNJ)</span><input id="xNum" value="${esc(p.numero||'')}" placeholder="0000000-00.0000.0.00.0000"></label>
     <label class="f"><span>Situação</span><select id="xSt">${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}" ${p.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label class="f s2"><span>Ação / classe</span><input id="xAcao" value="${esc(p.acao||p.descricao||'')}" placeholder="Ex.: Ação de alimentos"></label>
@@ -926,7 +926,7 @@ VIEWS.p_documentos = () => {
   const cats={cliente:'Procuração e declarações', contrato:'Contratos'};
   $('#view').innerHTML = `<div class="grid g2" style="align-items:start">
   <div class="card"><h3>1. Cliente e processo</h3>
-    <label class="f"><span>Cliente</span><input id="dCliB" list="dlCli" placeholder="Digite para buscar o cliente" autocomplete="off"><datalist id="dlCli">${S.clientes.filter(c=>c.ativo!==false).map(c=>`<option value="${esc(c.nome)}">`).join('')}</datalist></label>
+    <label class="f"><span>Cliente</span><input id="dCliB" list="dlCli" placeholder="Digite para buscar o cliente" autocomplete="off"><datalist id="dlCli">${S.clientes.filter(c=>c.ativo!==false).map(c=>`<option value="${esc(c.nome)}">${repDeCli(c)?'rep. '+esc(repDeCli(c).nome):''}</option>`).join('')}</datalist></label>
     <div id="dCliInfo" class="muted" style="font-size:12.5px;margin:-4px 0 10px"></div>
     <label class="f"><span>Processo (opcional)</span><select id="dProc"><option value="">—</option></select></label>
     <div class="fgrid"><label class="f"><span>Cidade</span><input id="dCid" value="Diamantina" list="dlCid"><datalist id="dlCid"><option value="Diamantina"><option value="Montes Claros"><option value="Turmalina"></datalist></label>
@@ -1180,7 +1180,7 @@ window.ctrArquivo = async (id, pdf) => {
     const doc=new window.docxtemplater(new PizZip(await baixarModelo(m)),{paragraphLoop:true,linebreaks:true,nullGetter:()=>''});
     doc.render(dadosContrato(k));
     const blob=doc.getZip().generate({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
-    const nome=`${k.modelo} ${k.numero||''} - ${nomeCli(k.cliente_id)}`.replace(/[\\/:*?"<>|]/g,'-');
+    const nome=`${k.modelo} ${k.numero||''} - ${nomeCliPuro(k.cliente_id)}`.replace(/[\\/:*?"<>|]/g,'-');
     if(!pdf){ baixarBlob(blob,nome+'.docx'); return; }
     toast('Convertendo para PDF...');
     const token=await tokenMicrosoft(); baixarBlob(await converterPdf(token,blob), nome+'.pdf');
@@ -1458,7 +1458,7 @@ const digNum = v => (v||'').split('|')[0].replace(/\D/g,'');
 const procPorNumero = num => { const d=(num||'').replace(/\D/g,''); return d ? (S.processos.find(p=>digNum(p.numero)===d) || S.processos.find(p=>(p.numeros_vinculados||[]).some(v=>digNum(v)===d))) : null; };
 const isoBr = iso => iso ? iso.split('-').reverse().join('/') : '';
 async function criarEventoPub(pub){
-  const p=byId(S.processos,pub.processo_id), cli=p?nomeCli(p.cliente_id):'';
+  const p=byId(S.processos,pub.processo_id), cli=p?nomeCliPuro(p.cliente_id):'';
   const pres=pub.prazo_presumido, ini=(pub.tipo_documento||pub.tipo_comunicacao||'Intimação');
   const titulo = (pres?'⚠ CONFERIR PRAZO (presumido '+pub.prazo_dias+' dias) · ':'PRAZO · ')+(cli||pub.numero||'')+' · '+ini;
   const {fim, evento} = calcPrazo(pub.data_disp, pub.prazo_dias);
