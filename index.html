@@ -995,7 +995,11 @@ window.reembolsar = (cliId, lancId) => {
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rbOk">Confirmar</button></div>`);
   $('#rbOk').onclick = async () => {
     const d=$('#rbData').value, cli=alvo[0].cliente_id;
-    const rec = {escopo:'escritorio',tipo:'receita',descricao:'Reembolso de custas'+(cli?' · '+nomeCli(cli):''),valor:total,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:$('#rbConta').value||null,categoria_id:catR?.id||null,cliente_id:cli};
+    const vinc=S.lanc.filter(x=>x.reembolso_de && alvo.some(a=>a.id===x.reembolso_de) && !x.pago);
+    if(vinc.length){ const u={pago:true,data_pagamento:d,conta_id:$('#rbConta').value||null}; await q(sb.from('lancamentos').update(u).in('id',vinc.map(x=>x.id))); vinc.forEach(x=>Object.assign(x,u)); }
+    const semRec=alvo.filter(a=>!S.lanc.some(x=>x.reembolso_de===a.id)); const totalNovo=semRec.reduce((s,l)=>s+Number(l.valor),0);
+    if(!totalNovo){ await q(sb.from('lancamentos').update({reembolsado:true}).in('id',alvo.map(l=>l.id))); alvo.forEach(l=>l.reembolsado=true); fecharModal(); toast('Reembolso registrado.'); render(); return; }
+    const rec = {escopo:'escritorio',tipo:'receita',descricao:'Reembolso de custas'+(cli?' · '+nomeCli(cli):''),valor:totalNovo,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:$('#rbConta').value||null,categoria_id:catR?.id||null,cliente_id:cli};
     const ins = await q(sb.from('lancamentos').insert(rec).select());
     await q(sb.from('lancamentos').update({reembolsado:true}).in('id',alvo.map(l=>l.id)));
     alvo.forEach(l=>l.reembolsado=true); S.lanc=ins.concat(S.lanc);
@@ -1464,6 +1468,7 @@ window.formLanc = (id, pre={}) => {
     if(ed){
       if(ed.obs&&ed.obs.startsWith('fatura:')) base.obs=ed.obs;
       await q(sb.from('lancamentos').update(base).eq('id',ed.id)); Object.assign(ed,base);
+      await sincReembolso(ed);
       if(ed.grupo_id && $('#lGrupo')?.checked){
         const seguintes=S.lanc.filter(x=>x.grupo_id===ed.grupo_id && x.parcela>ed.parcela);
         const upd={descricao:desc,valor,categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario};
@@ -1484,8 +1489,9 @@ window.formLanc = (id, pre={}) => {
         rows.push(r);
       }
       const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc);
+      for(const d of ins) await sincReembolso(d);
     }
-    fecharModal(); toast('Lançamento salvo.'); render();
+    fecharModal(); toast(base.reembolsavel&&tipo==='despesa'&&isEsc?'Lançamento salvo. Reembolso lançado como receita a receber do cliente.':'Lançamento salvo.'); render();
   };
   if(ed) $('#lDel').onclick = () => {
     if(ed.grupo_id){
@@ -1496,7 +1502,22 @@ window.formLanc = (id, pre={}) => {
     } else confirmar('Excluir este lançamento?',()=>excluir([ed.id]));
   };
 };
-async function excluir(ids){ await q(sb.from('lancamentos').delete().in('id',ids)); S.lanc=S.lanc.filter(l=>!ids.includes(l.id)); fecharModal(); toast('Excluído.'); render(); }
+/* custa reembolsável -> receita "a receber" do cliente, vinculada pela coluna reembolso_de */
+async function sincReembolso(d){
+  if(!d || d.tipo!=='despesa') return;
+  const ex=S.lanc.find(x=>x.reembolso_de===d.id);
+  const quer = d.reembolsavel && d.escopo==='escritorio';
+  if(!quer){ if(ex && !ex.pago){ await q(sb.from('lancamentos').delete().eq('id',ex.id)); S.lanc=S.lanc.filter(x=>x.id!==ex.id); } return; }
+  if(d.reembolsado) return;
+  const catR=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/reembolso/i.test(c.nome));
+  const venc=d.vencimento||d.data;
+  const row={escopo:'escritorio',tipo:'receita',descricao:'Reembolso de custas · '+d.descricao,valor:Number(d.valor),data:d.data,vencimento:venc,categoria_id:catR?.id||null,cliente_id:d.cliente_id||null,processo_id:d.processo_id||null,favorecido_id:null,reembolso_de:d.id};
+  if(ex){ if(ex.pago) return; const {reembolso_de,...u}=row; await q(sb.from('lancamentos').update(u).eq('id',ex.id)); Object.assign(ex,u); }
+  else { const ins=await q(sb.from('lancamentos').insert({...row,pago:false}).select()); S.lanc=ins.concat(S.lanc); }
+}
+async function excluir(ids){
+  // receitas de reembolso ainda em aberto das custas excluídas saem junto
+  const dep=S.lanc.filter(x=>x.reembolso_de && ids.includes(x.reembolso_de) && !x.pago).map(x=>x.id); ids=ids.concat(dep); await q(sb.from('lancamentos').delete().in('id',ids)); S.lanc=S.lanc.filter(l=>!ids.includes(l.id)); fecharModal(); toast('Excluído.'); render(); }
 
 window.baixar = id => {
   const l=byId(S.lanc,id);
@@ -1552,6 +1573,7 @@ window.baixar = id => {
     const upd={pago:true,data_pagamento:d,conta_id:c,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial) ? (l.valor_original??prev) : (l.valor_original??null)};
     if(parcial) upd.valor_original=null;
     await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
+    if(l.reembolso_de && !parcial){ const dsp=byId(S.lanc,l.reembolso_de); await q(sb.from('lancamentos').update({reembolsado:true}).eq('id',l.reembolso_de)); if(dsp) dsp.reembolsado=true; }
     if(parcial && resto>0.004){ const {id:_,created_at,user_id,...rest}=l; const novo={...rest,valor:resto,valor_original:null,pago:false,data_pagamento:null,descricao:l.descricao.replace(/ \(saldo\)$/,'')+' (saldo)'}; const ins=await q(sb.from('lancamentos').insert(novo).select()); S.lanc=ins.concat(S.lanc); }
     fecharModal(); toast('Baixa registrada.'); render();
   };
@@ -1585,6 +1607,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=39"></script>
+<script src="processos.js?v=40"></script>
 </body>
 </html>
