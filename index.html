@@ -596,17 +596,23 @@ function statusL(l){
   return {cls:'wait', t: l.tipo==='receita'?'A receber':'A pagar'};
 }
 /* fatura do cartão: mês (YYYY-MM) a que pertence uma compra */
-function mesFatura(cartao, dataIso){
+/* fatura do cartão: identificada pelo mês do VENCIMENTO (como os bancos chamam: "fatura de janeiro" vence em janeiro).
+   Compra feita no dia do fechamento ou depois entra na fatura seguinte. */
+function mesFechamento(cartao, dataIso){
   const dia = Number(dataIso.slice(8,10));
   const fech = cartao.dia_fechamento || 31;
-  return dia > fech ? ym(addMeses(dataIso.slice(0,8)+'01',1)) : ym(dataIso);
+  return dia >= fech && cartao.dia_fechamento ? ym(addMeses(dataIso.slice(0,8)+'01',1)) : ym(dataIso);
+}
+function mesFatura(cartao, dataIso){
+  const mf = mesFechamento(cartao, dataIso);
+  const dv = cartao.dia_vencimento || 10;
+  // se o vencimento cai antes (ou no dia) do fechamento, a fatura vence no mês seguinte ao fechamento
+  return (cartao.dia_fechamento && dv <= cartao.dia_fechamento) ? ym(addMeses(mf+'-01',1)) : mf;
 }
 function vencFatura(cartao, mesF){
   const dv = cartao.dia_vencimento || 10;
-  // se vencimento <= fechamento, a fatura vence no mês seguinte ao fechamento
-  const base = (cartao.dia_fechamento && dv <= cartao.dia_fechamento) ? addMeses(mesF+'-01',1) : mesF+'-01';
-  const [y,m] = base.split('-').map(Number); const ult = new Date(y,m,0).getDate();
-  return base.slice(0,8)+String(Math.min(dv,ult)).padStart(2,'0');
+  const [y,m] = mesF.split('-').map(Number); const ult = new Date(y,m,0).getDate();
+  return mesF+'-'+String(Math.min(dv,ult)).padStart(2,'0');
 }
 
 /* ================= RENDER ================= */
@@ -665,7 +671,9 @@ const grupoPainel = nome => nome==='proc' ? 'proc' : 'fin';
 let painelSeq = 0;
 function painelRender(nome){
   const g=grupoPainel(nome), W=WIDGETS[g];
-  const cfg = lerPref('painel_'+nome) || PAINEL_PADRAO[nome];
+  let cfg = lerPref('painel_'+nome) || PAINEL_PADRAO[nome];
+  // os cartões saíram do quadro de saldos: garante o quadro próprio dos cartões logo depois dele
+  if(cfg.some(c=>c.id==='saldos'&&c.on!==false) && !cfg.some(c=>c.id==='cartoes_lim')){ cfg=cfg.slice(); cfg.splice(cfg.findIndex(c=>c.id==='saldos')+1,0,{id:'cartoes_lim'}); }
   const itens = cfg.filter(c=>c.on!==false).map(c=>({c, w: c.custom ? CUSTOM[g].widget(c) : W[c.id]})).filter(x=>x.w && (!x.w.ok || x.w.ok()));
   const span = t => t==='card' ? 'grid-column:span 2' : t==='full' ? 'grid-column:1/-1' : '';
   $('#view').innerHTML = `${S.area==='fin'?avisoPrevistos():''}<div class="row no-print" style="margin-bottom:10px"><span class="grow"></span><button class="btn sm" onclick="personalizarPainel('${nome}')">⚙ Personalizar painel</button></div>
@@ -745,8 +753,14 @@ WIDGETS.fin = {
   graf_cat_rec:{t:'Gráfico: receitas do mês por categoria',tam:'card',f:()=>`<h3>Receitas do mês por categoria</h3><div class="chart-box"><canvas></canvas></div>`, depois:(c,el)=>graficoCat(el,'receita')},
   prox_venc:{t:'Lista: próximos vencimentos',tam:'card',f:()=>{ const {pend}=finBase(); const prox=pend.filter(l=>(l.vencimento||l.data)>=hoje()).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data)).slice(0,8); return `<h3>Próximos vencimentos</h3>${prox.length?prox.map(itemPend).join(''):'<div class="empty">Nada pendente.</div>'}`; }},
   lista_venc:{t:'Lista: vencidos',tam:'card',f:()=>{ const {venc}=finBase(); return `<h3 class="${venc.length?'neg':''}">Vencidos</h3>${venc.slice(0,10).map(itemPend).join('')||'<div class="empty">Nada vencido.</div>'}`; }},
-  saldos:{t:'Lista: saldos por conta',tam:'card',f:()=>`<h3>Saldos por conta</h3>${contasE().filter(c=>c.ativo).map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} <span class="muted">· ${tipoContaNome(c.tipo)}</span></span>${c.tipo==='cartao'?`<span>${linhaCartao(c)}</span>`:`<b class="${saldoConta(c)<0?'neg':''}">${brl(saldoConta(c))}</b>`}</div>`).join('') || '<div class="empty">Cadastre suas contas em "Contas e categorias".</div>'}`},
-  cartoes_lim:{t:'Lista: limite dos cartões',tam:'card',f:()=>{ const cs=contasE().filter(c=>c.ativo&&c.tipo==='cartao'); return `<h3>Limite dos cartões</h3>${cs.map(c=>{ const u=limiteUsado(c), L=Number(c.limite)||0, pct=L?Math.min(100,Math.max(0,u/L*100)):0; return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
+  saldos:{t:'Lista: saldos por conta',tam:'card',f:()=>{ const cs=contasE().filter(c=>c.ativo&&c.tipo!=='cartao'); const tot=cs.reduce((a,c)=>a+saldoConta(c),0);
+    return `<h3>Saldos por conta</h3>${cs.map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} <span class="muted">· ${tipoContaNome(c.tipo)}</span></span><b class="${saldoConta(c)<0?'neg':''}">${brl(saldoConta(c))}</b></div>`).join('') || '<div class="empty">Cadastre suas contas em "Contas e categorias".</div>'}
+    ${cs.length>1?`<div class="list-item" style="border-top:2px solid var(--line)"><span class="grow"><b>Total</b></span><b class="${tot<0?'neg':''}">${brl(tot)}</b></div>`:''}`; }},
+  cartoes_lim:{t:'Lista: cartões de crédito',tam:'card',f:()=>{ const cs=contasE().filter(c=>c.ativo&&c.tipo==='cartao'); return `<h3>Cartões de crédito</h3>${cs.map(c=>{ const u=limiteUsado(c), L=Number(c.limite)||0, pct=L?Math.min(100,Math.max(0,u/L*100)):0;
+      const tot=m=>Math.max(0,itensFatura(c,m).filter(l=>!l.pago).reduce((a,l)=>a+(l.tipo==='despesa'?1:-1)*Number(l.valor),0));
+      const mA=mesFatura(c,hoje()), mF=ym(addMeses(mA+'-01',-1)), fechada=vencFatura(c,mF)>=hoje()?tot(mF):0;
+      const info=(fechada?`fechada ${brl(fechada)} vence ${fdata(vencFatura(c,mF)).slice(0,5)} · `:'')+`atual ${brl(tot(mA))} vence ${fdata(vencFatura(c,mA)).slice(0,5)}`;
+      return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
   atraso_cli:{t:'Lista: clientes em atraso',tam:'card',ok:()=>S.escopo==='escritorio',f:()=>{ const {venc}=finBase(); const por={}; venc.filter(l=>l.tipo==='receita').forEach(l=>{ const k=l.cliente_id||'—'; por[k]=(por[k]||0)+Number(l.valor); });
     return `<h3>Clientes em atraso</h3>${Object.entries(por).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([id,v])=>`<div class="list-item"><span class="grow">${esc(id==='—'?'Sem cliente':nomeCli(id))}</span><b class="neg">${brl(v)}</b></div>`).join('')||'<div class="empty">Ninguém em atraso.</div>'}`; }},
 };
@@ -1788,8 +1802,9 @@ window.formLanc = (id, pre={}) => {
         if(semFim && i>0 && d>addMeses(hoje(),REC_HORIZ)) break;
         const r={...base, valor:v, data:d, grupo_id:grupo, parcela:n>1?i+1:null, total_parcelas:n>1&&!semFim?n:null};
         if(semFim) r.recorrente=true;
-        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; if(rep==='fixo' && d>hoje()) r.previsto=true; }
+        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; }
         else if(tipo!=='transferencia'){ r.vencimento=addMeses(venc,i); if(i>0){ r.pago=false; r.data_pagamento=null; } }
+        r.previsto = !!(ehCartao && rep==='fixo' && d>hoje());
         rows.push(r);
       }
       const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc);
@@ -1941,6 +1956,7 @@ function confirmar(msg, fn, rot='Excluir', cls='danger'){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=47"></script>
+<script src="processos.js?v=48"></script>
+<script src="assinaturas.js?v=2"></script>
 </body>
 </html>
