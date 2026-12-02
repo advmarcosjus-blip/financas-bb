@@ -247,7 +247,8 @@ details.ms[open] summary{border-color:var(--accent)}
       <label class="f"><span>Senha</span><input type="password" id="lSenha" required minlength="6" autocomplete="current-password"></label>
       <button class="btn pri full" type="submit" id="lBtn">Entrar</button>
       <div class="err" id="lErr"></div>
-      <p style="margin:16px 0 0;font-size:13px;text-align:center"><a href="#" id="lEsqueci">Esqueci minha senha</a> · <a href="#" id="lToggle">Criar conta</a></p>
+      <p style="margin:16px 0 0;font-size:13px;text-align:center"><a href="#" id="lEsqueci">Esqueci minha senha</a><a href="#" id="lToggle" class="hidden">Criar conta</a></p>
+      <p class="muted" style="margin:10px 0 0;font-size:12px;text-align:center">Acesso somente por convite do escritório.</p>
     </form>
   </div></div>
 </div>
@@ -290,6 +291,7 @@ const SUPABASE_URL = 'https://syqpzjrwjshwrusnbyeo.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_hvIQggVOZrFlMgBtYSr4lg_4nTIgq91';
 /* ================================================ */
 
+const VEIO_CONVITE = /type=invite/.test(location.hash);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -417,7 +419,7 @@ function formSenha(recuperacao){
 $('#minhaSenha').onclick = () => formSenha(false);
 let recuperandoSenha=false;
 sb.auth.onAuthStateChange((_ev, session) => {
-  if(_ev==='PASSWORD_RECOVERY'){ recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
+  if(_ev==='PASSWORD_RECOVERY' || (_ev==='SIGNED_IN' && VEIO_CONVITE && !recuperandoSenha)){ recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
   if(session?.user){ if(!S.user || S.user.id!==session.user.id){ S.user=session.user; iniciar(); } }
   else { S.user=null; $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
 });
@@ -1607,6 +1609,6 @@ function confirmar(msg, fn, rot='Excluir', cls='danger'){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=42"></script>
+<script src="processos.js?v=43"></script>
 </body>
 </html>

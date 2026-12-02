@@ -21,9 +21,19 @@ Deno.serve(async (req) => {
     const { data: dono } = await user.rpc("eh_dono");
     if (dono !== true) return json({ erro: "Sem permissão." }, 403);
 
-    const { acao, membro_id, senha } = await req.json();
+    const { acao, membro_id, senha, redirect } = await req.json();
     const { data: m } = await admin.from("membros").select("id,email,user_id").eq("id", membro_id).maybeSingle();
     if (!m) return json({ erro: "Usuário não encontrado." }, 404);
+
+    // convite: cria a conta da pessoa e envia o e-mail para ela definir a senha (o cadastro público fica bloqueado)
+    if (acao === "convidar") {
+      const { error } = await admin.auth.admin.inviteUserByEmail(String(m.email).toLowerCase(), { redirectTo: redirect || undefined });
+      if (error) {
+        const msg = /already|registered|exists/i.test(error.message) ? "Esta pessoa já tem conta. Use \"Enviar link de redefinição\"." : error.message;
+        return json({ erro: msg }, 400);
+      }
+      return json({ ok: true });
+    }
 
     // localiza a conta pelo vínculo ou pelo e-mail
     let uid = m.user_id as string | null;

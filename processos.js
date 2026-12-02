@@ -1197,6 +1197,11 @@ VIEWS.p_usuarios = () => {
     <td class="muted" style="font-size:12.5px">${esc(resumoPerm(m.permissoes))}</td><td class="num"><button class="btn sm" onclick="formMembro('${m.id}')">Editar</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhum usuário além de você.</td></tr>'}
   </tbody></table></div>`;
 };
+async function adminUsuarios(acao, membro_id, extra={}){
+  const { data:{session} } = await sb.auth.getSession();
+  try{ const r=await fetch(SUPABASE_URL+'/functions/v1/admin-usuarios',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SUPABASE_ANON_KEY},body:JSON.stringify({acao,membro_id,redirect:location.origin+location.pathname,...extra})}); return await r.json(); }
+  catch(e){ return {erro:'Falha de conexão com o servidor.'}; }
+}
 window.formMembro = id => {
   const m = id ? S.membros.find(x=>x.id===id) : {nome:'',email:'',ativo:true,permissoes:JSON.parse(JSON.stringify(PRESETS.operador))};
   abrirModal(`<h3>${id?'Editar':'Novo'} usuário</h3>
@@ -1207,8 +1212,8 @@ window.formMembro = id => {
   <p class="muted" style="font-size:12.5px">Para editar ou excluir, a pessoa também precisa poder ver. O Financeiro e os valores de honorários ficam sempre fora do alcance dos usuários.</p>
   <label class="chk"><input type="checkbox" id="uAtivo" ${m.ativo?'checked':''}> Acesso liberado</label>
   ${id?`<div class="card" style="margin:12px 0 0;padding:12px 14px"><b>Senha</b>
-    <p class="muted" style="font-size:12.5px;margin:4px 0 8px">${m.user_id?'Envie um link para a pessoa criar a nova senha, ou defina uma senha provisória e passe a ela.':'Esta pessoa ainda não criou a conta. Ela deve abrir o sistema, clicar em "Criar conta" com este e-mail e confirmar.'}</p>
-    <div class="row"><button class="btn sm" type="button" id="uLink">Enviar link de redefinição</button>
+    <p class="muted" style="font-size:12.5px;margin:4px 0 8px">${m.user_id?'Envie um link para a pessoa criar a nova senha, ou defina uma senha provisória e passe a ela.':'Esta pessoa ainda não tem acesso. Envie o convite: ela recebe um e-mail para criar a própria senha.'}</p>
+    <div class="row">${m.user_id?'':'<button class="btn sm pri" type="button" id="uConv">Enviar convite por e-mail</button>'}<button class="btn sm" type="button" id="uLink">Enviar link de redefinição</button>
     <input type="password" id="uSenhaProv" placeholder="Senha provisória (mín. 8)" autocomplete="new-password" style="max-width:210px">
     <button class="btn sm" type="button" id="uDefSenha">Definir senha</button></div>
     <div class="err" id="uSErr"></div></div>`:''}
@@ -1225,9 +1230,13 @@ window.formMembro = id => {
     if(!row.nome || (!m.user_id && !/^\S+@\S+\.\S+$/.test(row.email))){ $('#uErr').textContent='Informe nome e e-mail válidos.'; return; }
     if(row.email && row.email===S.user.email.toLowerCase()){ $('#uErr').textContent='Este é o seu e-mail de administrador.'; return; }
     if(id){ await q(sb.from('membros').update(row).eq('id',id)); Object.assign(m,row); }
-    else { const d=await q(sb.from('membros').insert(row).select()); S.membros.push(d[0]); }
+    else { const d=await q(sb.from('membros').insert(row).select()); S.membros.push(d[0]);
+      const c=await adminUsuarios('convidar',d[0].id);
+      modalSujo=false; fecharModal(); toast(c.erro?'Usuário salvo, mas o convite não foi enviado: '+c.erro:'Usuário salvo. Convite enviado para '+row.email+'.'); render(); return; }
     fecharModal(); toast('Usuário salvo.'); render();
   };
+  if(id && $('#uConv')) $('#uConv').onclick=async()=>{ $('#uConv').disabled=true; const c=await adminUsuarios('convidar',id); $('#uConv').disabled=false;
+      $('#uSErr').style.color=c.erro?'':'var(--ok)'; $('#uSErr').textContent=c.erro||('Convite enviado para '+m.email+'.'); };
   if(id){
     $('#uLink').onclick=async()=>{ const r=await sb.auth.resetPasswordForEmail(m.email,{redirectTo:location.origin+location.pathname});
       if(r.error){ $('#uSErr').style.color=''; $('#uSErr').textContent=r.error.message; return; }
