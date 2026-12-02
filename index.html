@@ -1691,7 +1691,7 @@ window.formLanc = (id, pre={}) => {
   <div class="fgrid">
     <label class="f s2"><span>Descrição</span><input id="lDesc" value="${esc(ed&&ed.total_parcelas>1?ed.descricao:l.descricao)}" placeholder="Ex.: Aluguel, honorários iniciais..."></label>
     <label class="f s2" id="wFav"><span id="lFavLbl">Favorecido</span><input id="lFav" list="dlFav" autocomplete="off" value="${esc(nomeFav(l.favorecido_id))}" placeholder="Digite o nome; se for novo, será cadastrado"><datalist id="dlFav">${favsE().map(f=>`<option value="${esc(f.nome)}">`).join('')}</datalist></label>
-    <label class="f"><span>Valor (R$)</span><input id="lValor" type="number" step="0.01" min="0" value="${l.valor}"></label>
+    <label class="f"><span>Valor (R$)</span><input id="lValor" type="number" step="0.01" min="0" value="${l.valor}">${ed&&ed.grupo_id&&!ed.recorrente&&ed.total_parcelas>1?`<select id="lModoEd" style="margin-top:6px"><option value="parcela">Valor de cada parcela</option><option value="total">Valor total, dividir entre as ${ed.total_parcelas} parcelas</option></select>`:''}</label>
     <label class="f"><span id="lDataLbl">Data</span><input id="lData" type="date" min="2000-01-01" max="2100-12-31" value="${l.data}"></label>
     <label class="f"><span id="lContaLbl">Conta</span><select id="lConta"><option value="">—</option>${optContas(l.conta_id)}</select><small id="lLimite" class="muted hidden" style="display:block;margin-top:3px;font-size:12px"></small></label>
     <label class="f" id="wDestino"><span>Conta de destino</span><select id="lDestino"><option value="">—</option>${optTodas(l.conta_destino_id)}</select></label>
@@ -1772,6 +1772,8 @@ window.formLanc = (id, pre={}) => {
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
+    const modoTot = !!ed && $('#lModoEd')?.value==='total';
+    if(modoTot){ const pg=S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&x.pago).reduce((s,x)=>s+Number(x.valor),0); if(valor<=pg){ $('#lErr2').textContent=`O total precisa ser maior que o já pago nesta série (${brl(pg)}).`; return; } }
     const nNovo = ed && $('#lNEd') ? Math.max(1,Math.min(120,Math.round(Number($('#lNEd').value)||1))) : null;
     const nAtual = ed ? (ed.total_parcelas||1) : null;
     if(ed && nNovo!=null && nNovo<nAtual){
@@ -1784,11 +1786,12 @@ window.formLanc = (id, pre={}) => {
       if(ed.obs&&ed.obs.startsWith('fatura:')) base.obs=ed.obs;
       if($('#lPrev')) base.previsto=$('#lPrev').checked;
       const dataAnt=ed.data, vencAnt=ed.vencimento;
+      if(modoTot && ed.pago) base.valor=Number(ed.valor);
       await q(sb.from('lancamentos').update(base).eq('id',ed.id)); Object.assign(ed,base);
       await sincReembolso(ed);
       if(ed.grupo_id && $('#lGrupo')?.checked){
         const seguintes=S.lanc.filter(x=>x.grupo_id===ed.grupo_id && x.parcela>ed.parcela);
-        const upd={descricao:desc,valor,categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario};
+        const upd={descricao:desc,...(modoTot?{}:{valor}),categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario};
         if(seguintes.length){ await q(sb.from('lancamentos').update(upd).in('id',seguintes.map(x=>x.id))); seguintes.forEach(x=>Object.assign(x,upd)); }
         // data (competência/compra) ou vencimento alterados: as parcelas seguintes acompanham, mês a mês
         if(seguintes.length && (data!==dataAnt || venc!==vencAnt)){
@@ -1799,6 +1802,16 @@ window.formLanc = (id, pre={}) => {
       }
       if($('#lTornaFixo')?.checked) await tornarFixo(ed);
       else if(nNovo!=null && nNovo!==nAtual) await mudarParcelas(ed, nNovo);
+      // valor total informado: divide entre as parcelas em aberto (as já pagas ficam como estão), centavos na 1ª
+      if(modoTot && !$('#lTornaFixo')?.checked && ed.grupo_id){
+        const G=S.lanc.filter(x=>x.grupo_id===ed.grupo_id).sort((a,b)=>(a.parcela||0)-(b.parcela||0));
+        const abertas=G.filter(x=>!x.pago), jaPago=G.filter(x=>x.pago).reduce((s,x)=>s+Number(x.valor),0);
+        const resto=Math.round((valor-jaPago)*100)/100;
+        if(abertas.length && resto>0){
+          const vp=Math.floor(resto/abertas.length*100)/100, v1=Math.round((resto-vp*(abertas.length-1))*100)/100;
+          await Promise.all(abertas.map(async (x,i)=>{ const u={valor:i===0?v1:vp}; await q(sb.from('lancamentos').update(u).eq('id',x.id)); Object.assign(x,u); await sincReembolso(x); }));
+        }
+      }
     } else {
       const rep=$('#lRep').value, semFim=rep==='fixo'&&$('#lSemFim').checked;
       const n=semFim ? 120 : rep?Math.max(2,Math.min(120,Number($('#lN').value)||2)):1;
