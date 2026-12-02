@@ -803,9 +803,10 @@ VIEWS.lancamentos = () => {
   $('#view').innerHTML = painelFiltros('lanc') + `
   ${foras.length?`<div class="card no-print" style="border-color:#f3c1c1;margin-bottom:14px"><h3 class="neg">${foras.length} lançamento(s) com data fora do normal (antes de 2000)</h3>${foras.map(l=>`<div class="list-item"><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}<br><span class="muted">data ${fdata(l.data)} · vencimento ${fdata(l.vencimento)}</span></span><b>${brl(l.valor)}</b><button class="btn sm pri" onclick="formLanc('${l.id}')">Corrigir</button></div>`).join('')}</div>`:''}
   <div class="grid g4" style="margin-bottom:14px">
-    <div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(sum('receita'))}</div></div>
-    <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(sum('despesa'))}</div>${acr>0.004?`<div class="sub neg">${brl(acr)} em acréscimos</div>`:''}</div>
-    <div class="card kpi"><div class="lbl">Saldo</div><div class="val ${sum('receita')-sum('despesa')<0?'neg':'pos'}">${brl(sum('receita')-sum('despesa'))}</div></div>
+    ${(()=>{ const pg=t=>L.filter(l=>l.tipo===t&&l.pago).reduce((a,l)=>a+Number(l.valor),0), real=pg('receita')-pg('despesa'), prev=sum('receita')-sum('despesa');
+      return `<div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(sum('receita'))}</div><div class="sub">${brl(pg('receita'))} recebido</div></div>
+    <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(sum('despesa'))}</div><div class="sub">${brl(pg('despesa'))} pago${acr>0.004?` · ${brl(acr)} em acréscimos`:''}</div></div>
+    <div class="card kpi"><div class="lbl">Saldo realizado</div><div class="val ${real<0?'neg':'pos'}">${brl(real)}</div><div class="sub">recebido − pago · previsto ${brl(prev)}</div></div>`; })()}
     <div class="card kpi"><div class="lbl">Em aberto</div><div class="val">${brl(aberto)}</div><div class="sub">${L.length} lançamento(s) no filtro</div></div>
   </div>
   <div class="card" style="padding:0"><div class="tbl-wrap">${tabelaLanc(L)}</div></div>`;
@@ -1279,9 +1280,10 @@ VIEWS.relatorios = () => {
 
   $('#view').innerHTML = painelFiltros('rel') + `
   <div class="grid g4">
-    <div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(tR)}</div><div class="sub">${rec.length} lançamento(s)</div></div>
-    <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(tD)}</div><div class="sub">${desp.length} lançamento(s)</div></div>
-    <div class="card kpi"><div class="lbl">Resultado</div><div class="val ${tR-tD<0?'neg':'pos'}">${brl(tR-tD)}</div><div class="sub">${tR?((tR-tD)/tR*100).toFixed(1).replace('.',',')+'% das receitas':''}</div></div>
+    ${(()=>{ const pR=rec.filter(l=>l.pago).reduce((a,l)=>a+Number(l.valor),0), pD=desp.filter(l=>l.pago).reduce((a,l)=>a+Number(l.valor),0), real=pR-pD;
+      return `<div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(tR)}</div><div class="sub">${brl(pR)} recebido · ${rec.length} lançamento(s)</div></div>
+    <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(tD)}</div><div class="sub">${brl(pD)} pago · ${desp.length} lançamento(s)</div></div>
+    <div class="card kpi"><div class="lbl">Resultado realizado</div><div class="val ${real<0?'neg':'pos'}">${brl(real)}</div><div class="sub">recebido − pago · previsto ${brl(tR-tD)}</div></div>`; })()}
     <div class="card kpi"><div class="lbl">Em aberto</div><div class="val">${brl(sum(aberto))}</div><div class="sub ${venc.length?'neg':''}">${venc.length?brl(sum(venc))+' vencido':'nada vencido'}</div></div>
   </div>
   ${acr>0.004||desc>0.004?`<div class="grid g2" style="margin-top:14px"><div class="card kpi"><div class="lbl">Acréscimos pagos (juros/multas)</div><div class="val neg">${brl(acr)}</div></div><div class="card kpi"><div class="lbl">Descontos / valores a menor</div><div class="val pos">${brl(desc)}</div></div></div>`:''}
