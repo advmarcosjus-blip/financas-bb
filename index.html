@@ -1705,6 +1705,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wCli"><span>Cliente</span><select id="lCli"><option value="">—</option>${S.clientes.map(c=>`<option value="${c.id}" ${c.id===l.cliente_id?'selected':''}>${esc(nomeCliExib(c))}</option>`).join('')}</select></label>
     <label class="f" id="wProc"><span>Processo</span><select id="lProc"></select></label>
     <label class="f" id="wNat"><span>Honorário</span><select id="lNat"><option value="">Não é honorário</option>${Object.entries(NAT).map(([k,v])=>`<option value="${k}" ${l.natureza_honorario===k?'selected':''}>${v}</option>`).join('')}</select></label>
+    <div class="s4 muted hidden" id="lSucHint" style="font-size:12.5px;margin:-4px 0 10px;color:#9a6700"></div>
     <label class="chk" id="wReemb" style="align-self:end"><input type="checkbox" id="lReemb" ${l.reembolsavel?'checked':''}> Custa reembolsável pelo cliente</label>`:''}
     ${!ed?`<label class="f" id="wRep"><span>Repetição</span><select id="lRep"><option value="">Lançamento único</option><option value="parc">Parcelado</option><option value="fixo">Fixo mensal</option></select></label>
     <label class="f hidden" id="wN"><span id="lNLbl">Nº de parcelas</span><input id="lN" type="number" min="2" max="120" value="2"></label>
@@ -1731,7 +1732,7 @@ window.formLanc = (id, pre={}) => {
     $('#wFav').classList.toggle('hidden',tr); $('#lFavLbl').textContent = tipo==='receita'?'Recebido de':'Pago a';
     const cat=$('#lCat').value||l.categoria_id;
     $('#lCat').innerHTML='<option value="">Sem categoria</option>'+catsE(tipo==='transferencia'?null:tipo).map(c=>`<option value="${c.id}" ${c.id===cat?'selected':''}>${esc(c.nome)}</option>`).join('');
-    if(isEsc){ $('#wNat').classList.toggle('hidden',tipo!=='receita'); $('#wReemb').classList.toggle('hidden',tipo!=='despesa'); $('#wCli').classList.toggle('hidden',tr); $('#wProc').classList.toggle('hidden',tr); }
+    if(isEsc){ $('#wNat').classList.toggle('hidden',tipo!=='receita'); if($('#lSucHint')) $('#lSucHint').classList.toggle('hidden', tipo!=='receita' || $('#lNat').value!=='sucumbencia'); $('#wReemb').classList.toggle('hidden',tipo!=='despesa'); $('#wCli').classList.toggle('hidden',tr); $('#wProc').classList.toggle('hidden',tr); }
     const cartao = byId(S.contas,$('#lConta').value)?.tipo==='cartao';
     { const cc=byId(S.contas,$('#lConta').value), h=$('#lLimite'); if(cartao && !tr){ const d=limiteDisp(cc); h.textContent = d!=null ? 'Limite disponível: '+brl(d)+' de '+brl(cc.limite) : 'Cartão sem limite cadastrado'; h.classList.remove('hidden'); } else h.classList.add('hidden'); }
     if(cartao && !tr){ $('#wVenc').classList.add('hidden'); $('#wPago').classList.add('hidden'); $('#lDataLbl').textContent='Data da compra'; } else $('#lDataLbl').textContent= tr?'Data':'Data (competência)';
@@ -1740,7 +1741,16 @@ window.formLanc = (id, pre={}) => {
   $('#lTipoSeg').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; tipo=b.dataset.t; document.querySelectorAll('#lTipoSeg button').forEach(x=>x.classList.toggle('on',x===b)); ajustar(); };
   $('#lConta').onchange=ajustar;
   if(isEsc){ $('#lCli').onchange=pintarProc; pintarProc();
-    $('#lNat').onchange=()=>{ const k=$('#lNat').value; if(!k) return; const alvo=catsE('receita').find(c=>c.nome.toLowerCase().includes(k==='exito'?'êxito':k==='sucumbencia'?'sucumbência':k==='consulta'?'consulta':'contratu')); if(alvo) $('#lCat').value=alvo.id; };
+    // sucumbência: quem paga é a parte contrária do processo; cliente e processo ficam como vínculo
+    const sucFav=()=>{ const suc=tipo==='receita' && $('#lNat').value==='sucumbencia', h=$('#lSucHint');
+      if(h) h.classList.toggle('hidden',!suc); if(!suc) return;
+      const p=byId(S.processos,$('#lProc').value), f=$('#lFav');
+      if(p?.parte_contraria && (!f.value.trim() || f.dataset.auto==='1')){ f.value=p.parte_contraria; f.dataset.auto='1'; }
+      if(p && !$('#lDesc').value.trim()) $('#lDesc').value='Honorários de sucumbência · '+(p.numero||p.acao||'');
+      if(h) h.textContent = p ? 'Sucumbência: quem paga é a parte contrária ('+(p.parte_contraria||'informe em "Recebido de"')+'). O cliente e o processo ficam só como vínculo.' : 'Sucumbência: escolha o processo; quem paga é a parte contrária, que vai em "Recebido de".'; };
+    $('#lFav').addEventListener('input',()=>{ $('#lFav').dataset.auto='0'; });
+    $('#lProc').addEventListener('change',sucFav);
+    $('#lNat').onchange=()=>{ const k=$('#lNat').value; sucFav(); if(!k) return; const alvo=catsE('receita').find(c=>c.nome.toLowerCase().includes(k==='exito'?'êxito':k==='sucumbencia'?'sucumbência':k==='consulta'?'consulta':'contratu')); if(alvo) $('#lCat').value=alvo.id; };
     if(pre.reembolsavel){ setTimeout(()=>{ const a=catsE('despesa').find(c=>/custas/i.test(c.nome)); if(a) $('#lCat').value=a.id; }); }
     if(pre.natureza_honorario) setTimeout(()=>$('#lNat').onchange());
   }
@@ -1995,7 +2005,7 @@ function confirmar(msg, fn, rot='Excluir', cls='danger'){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=50"></script>
+<script src="processos.js?v=51"></script>
 <script src="assinaturas.js?v=4"></script>
 </body>
 </html>
