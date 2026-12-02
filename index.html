@@ -937,7 +937,10 @@ function mesesFatura(){
   const m=S.mes, add=(x,n)=>ym(addMeses(x+'-01',n)); let a=m, b=m;
   if(FTF.per==='prox3') b=add(m,2); else if(FTF.per==='ult3') a=add(m,-2); else if(FTF.per==='ult6') a=add(m,-5); else if(FTF.per==='ult12') a=add(m,-11);
   else if(FTF.per==='ano'){ a=m.slice(0,4)+'-01'; b=m.slice(0,4)+'-12'; } else if(FTF.per==='pers'){ a=FTF.fde||m; b=FTF.fate||a; if(b<a){ const t=a; a=b; b=t; } }
-  const out=[]; let x=a; while(x<=b && out.length<60){ out.push(x); x=add(x,1); } return out;
+  else if(FTF.per==='tudo'){ // da fatura mais antiga à mais recente com lançamentos nos cartões
+    const fs=[]; S.lanc.forEach(l=>{ const c=byId(S.contas,l.conta_id); if(c?.tipo==='cartao' && l.tipo!=='transferencia') fs.push(mesFatura(c,l.data)); });
+    if(fs.length){ fs.sort(); a=fs[0]; b=fs[fs.length-1]; } }
+  const out=[]; let x=a; while(x<=b && out.length<240){ out.push(x); x=add(x,1); } return out;
 }
 const FTF = FTF0();
 const filtraFat = L => L.filter(l=>{
@@ -959,8 +962,8 @@ function filtrosFatura(cartoes){
   const P0=FTF0(), ativos=Object.keys(P0).filter(k=>!['busca','fde','fate'].includes(k)&&FTF[k]!==P0[k]).length;
   const lab=t=>`<span class="muted" style="font-size:12.5px;min-width:120px">${t}</span>`;
   const avanc=`<div class="card no-print" style="margin-bottom:14px;display:grid;gap:10px">
-    <div class="filters" style="margin:0">${lab('Período das faturas')}<select onchange="FTF.per=this.value;if(this.value==='pers'&&!FTF.fde){FTF.fde=S.mes;FTF.fate=S.mes;}render()">${[['mes','Mês selecionado no topo'],['prox3','Este e os 2 próximos meses'],['ult3','Últimos 3 meses'],['ult6','Últimos 6 meses'],['ult12','Últimos 12 meses'],['ano','Ano inteiro'],['pers','Personalizado']].map(([v,t])=>`<option value="${v}" ${FTF.per===v?'selected':''}>${t}</option>`).join('')}</select>
-      ${FTF.per==='pers'?`<span class="muted">de</span><input type="month" value="${FTF.fde}" onchange="FTF.fde=this.value;render()"><span class="muted">até</span><input type="month" value="${FTF.fate}" onchange="FTF.fate=this.value;render()">`:`<span class="muted" style="font-size:12.5px">${(()=>{const M=mesesFatura();return M.length>1?nomeFat(M[0])+' a '+nomeFat(M[M.length-1]):nomeFat(M[0]);})()} (use ‹ › no topo para mover)</span>`}</div>
+    <div class="filters" style="margin:0">${lab('Período das faturas')}<select onchange="FTF.per=this.value;if(this.value==='pers'&&!FTF.fde){FTF.fde=S.mes;FTF.fate=S.mes;}render()">${[['mes','Mês selecionado no topo'],['prox3','Este e os 2 próximos meses'],['ult3','Últimos 3 meses'],['ult6','Últimos 6 meses'],['ult12','Últimos 12 meses'],['ano','Ano inteiro'],['tudo','Todo o período'],['pers','Personalizado']].map(([v,t])=>`<option value="${v}" ${FTF.per===v?'selected':''}>${t}</option>`).join('')}</select>
+      ${FTF.per==='pers'?`<span class="muted">de</span><input type="month" value="${FTF.fde}" onchange="FTF.fde=this.value;render()"><span class="muted">até</span><input type="month" value="${FTF.fate}" onchange="FTF.fate=this.value;render()">`:`<span class="muted" style="font-size:12.5px">${(()=>{const M=mesesFatura();return M.length>1?nomeFat(M[0])+' a '+nomeFat(M[M.length-1]):nomeFat(M[0]);})()}${FTF.per==='tudo'?'':' (use ‹ › no topo para mover)'}</span>`}</div>
     <div class="filters" style="margin:0">${lab('Data da compra')}<input type="date" value="${FTF.cde}" onchange="FTF.cde=this.value;render()"><span class="muted">até</span><input type="date" value="${FTF.cate}" onchange="FTF.cate=this.value;render()"></div>
     <div class="filters" style="margin:0">${lab('Cartão e tipo')}${sel('cartao',[['','Todos os cartões'],...cartoes.map(c=>[c.id,c.nome])])}${sel('tipo',[['','Compras e estornos'],['compras','Só compras'],['estornos','Só estornos']])}</div>
     <div class="filters" style="margin:0">${lab('Classificação')}${sel('cat',[['','Todas as categorias'],...cats,['∅','Sem categoria']])}${sel('fav',[['','Todos os estabelecimentos'],...favs,['∅','Sem estabelecimento']])}</div>
