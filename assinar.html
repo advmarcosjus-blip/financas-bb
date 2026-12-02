@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Assinatura de documento · Barbosa e Biondi Advogados</title>
+<link rel="icon" href="favicon.png">
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<style>
+:root{--azul:#10284f;--linha:#e3e5e9;--ink:#191919;--ink2:#5f6670;--ok:#0a7d24;--bad:#c62828}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f5f7;color:var(--ink);font-size:15px}
+header{background:var(--azul);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px}
+header img{height:34px;background:#fff;border-radius:6px;padding:3px 6px}
+header b{font-size:15px}
+main{max-width:860px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--linha);border-radius:10px;padding:16px;margin-bottom:14px}
+h1{font-size:19px;margin:0 0 4px}
+.muted{color:var(--ink2);font-size:13.5px}
+#paginas canvas{width:100%;height:auto;display:block;margin:0 auto 10px;box-shadow:0 1px 6px rgba(0,0,0,.15);background:#fff}
+#paginas{max-height:70vh;overflow:auto;background:#e9ebee;padding:10px;border-radius:8px}
+label{display:block;margin-bottom:12px}
+label span{display:block;font-size:13px;color:var(--ink2);margin-bottom:4px}
+input[type=text],input[type=date],input[inputmode]{width:100%;padding:11px 12px;border:1px solid #c9ced6;border-radius:8px;font-size:16px}
+.ass-box{border:1.5px dashed #9aa3b0;border-radius:10px;background:#fff;position:relative;touch-action:none}
+#cv{width:100%;height:180px;display:block;cursor:crosshair}
+.ass-linha{position:absolute;left:8%;right:8%;bottom:38px;border-bottom:1px solid #c9ced6;pointer-events:none}
+.ass-dica{position:absolute;left:0;right:0;bottom:12px;text-align:center;color:#9aa3b0;font-size:12.5px;pointer-events:none}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{font:inherit;border:0;border-radius:8px;padding:12px 18px;font-weight:600;cursor:pointer}
+.pri{background:var(--azul);color:#fff;width:100%;font-size:16px;padding:14px}
+.pri:disabled{opacity:.55;cursor:wait}
+.sec{background:#e9ebee;color:var(--ink)}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:12px 0;width:fit-content;cursor:pointer}
+.chk input{width:20px;height:20px;margin-top:1px;flex:none}
+.erro{color:var(--bad);font-weight:600;margin:10px 0;min-height:1em}
+.okbox{text-align:center;padding:26px 16px}
+.okbox .ic{font-size:46px}
+.lgpd{font-size:12px;color:var(--ink2);line-height:1.45}
+a.btn{display:inline-block;background:var(--azul);color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600}
+</style>
+</head>
+<body>
+<header><img src="logo.png" alt=""><b>Barbosa e Biondi Advogados</b></header>
+<main id="app"><div class="card">Carregando documento...</div></main>
+<script>
+const FN='https://syqpzjrwjshwrusnbyeo.supabase.co/functions/v1/assinatura';
+const KEY='sb_publishable_hvIQggVOZrFlMgBtYSr4lg_4nTIgq91';
+const token=new URLSearchParams(location.search).get('t')||'';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+async function chamar(corpo){ const r=await fetch(FN,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY},body:JSON.stringify(Object.assign({token},corpo))}); const j=await r.json().catch(()=>({erro:'Falha de comunicação.'})); if(!r.ok||j.erro) throw new Error(j.erro||'Falha de comunicação.'); return j; }
+const norm=s=>String(s||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
+let INFO=null, POS=[];
+
+async function renderPdf(url){
+  const pdf=await pdfjsLib.getDocument(url).promise; const box=$('#paginas'); POS=[];
+  for(let i=1;i<=pdf.numPages;i++){
+    const pg=await pdf.getPage(i); const vp=pg.getViewport({scale:1.6});
+    const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height; box.appendChild(cv);
+    await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+    // procura o nome do cliente sozinho numa linha (bloco de assinatura) para posicionar a assinatura acima dele
+    if(INFO.ancora){
+      const tc=await pg.getTextContent(); const linhas={};
+      tc.items.forEach(it=>{ if(!it.str||!it.str.trim()) return; const y=Math.round(it.transform[5]); (linhas[y]=linhas[y]||[]).push(it); });
+      const larguraPag=pg.view[2]-pg.view[0];
+      Object.values(linhas).forEach(its=>{ its.sort((a,b)=>a.transform[4]-b.transform[4]); const txt=its.map(x=>x.str).join('');
+        if(norm(txt)===norm(INFO.ancora)){ const x0=its[0].transform[4], x1=Math.max(...its.map(x=>x.transform[4]+x.width)); const cx=(x0+x1)/2;
+          if(Math.abs(cx-(pg.view[0]+larguraPag/2))<larguraPag*0.3) POS.push({page:i-1,x:x0,y:its[0].transform[5],w:x1-x0,h:Math.max(...its.map(x=>x.height||10))}); } });
+    }
+  }
+}
+
+function telaAssinar(){
+  $('#app').innerHTML=`
+  <div class="card"><h1>${esc(INFO.titulo)}</h1><div class="muted">Enviado por ${esc(INFO.escritorio)} para <b>${esc(INFO.signatario)}</b>. Leia o documento abaixo antes de assinar.</div></div>
+  <div class="card" style="padding:10px"><div id="paginas"></div></div>
+  <div class="card"><h1 style="font-size:17px">Assinar</h1>
+    <label><span>Seu nome completo</span><input type="text" id="nome" autocomplete="name"></label>
+    ${INFO.pede_cpf?`<label><span>Seu CPF</span><input id="cpf" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00"></label>`:''}
+    ${INFO.pede_nasc?`<label><span>Sua data de nascimento</span><input type="date" id="nasc"></label>`:''}
+    <span class="muted" style="display:block;margin-bottom:4px">Desenhe sua assinatura com o dedo ou o mouse</span>
+    <div class="ass-box"><canvas id="cv"></canvas><div class="ass-linha"></div><div class="ass-dica">assine aqui</div></div>
+    <div class="row" style="margin:8px 0 4px"><button class="sec" id="limpar" type="button">Limpar</button></div>
+    <label class="chk"><input type="checkbox" id="aceite"><span style="display:inline;color:var(--ink);font-size:14px">Li o documento e concordo em assiná-lo eletronicamente. Declaro que sou ${esc(INFO.signatario)} e que esta assinatura tem a mesma validade da minha assinatura de próprio punho (MP 2.200-2/2001, art. 10, § 2º, e Lei 14.063/2020).</span></label>
+    <div class="erro" id="erro"></div>
+    <button class="pri" id="assinar">Assinar documento</button>
+    <p class="lgpd">Para comprovar a assinatura, registramos nome, CPF, data e hora, endereço IP, dispositivo e, se você permitir, a localização. Esses dados são usados só para dar validade a este documento e ficam guardados pelo escritório Barbosa e Biondi Advogados, nos termos da Lei Geral de Proteção de Dados (Lei 13.709/2018). Dúvidas: advmarcos.jus@gmail.com.</p>
+  </div>`;
+  // assinatura desenhada
+  const cv=$('#cv'), ctx=cv.getContext('2d'); let desenhou=false, ativo=false, ult=null;
+  const ajusta=()=>{ const r=cv.getBoundingClientRect(), d=window.devicePixelRatio||1; const img=desenhou?cv.toDataURL():null; cv.width=r.width*d; cv.height=r.height*d; ctx.scale(d,d); ctx.lineWidth=2.4; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle='#14213d'; if(img){ const i=new Image(); i.onload=()=>ctx.drawImage(i,0,0,r.width,r.height); i.src=img; } };
+  ajusta(); window.addEventListener('resize',ajusta);
+  const pt=e=>{ const r=cv.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; };
+  cv.addEventListener('pointerdown',e=>{ ativo=true; ult=pt(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+  cv.addEventListener('pointermove',e=>{ if(!ativo) return; const p=pt(e); ctx.beginPath(); ctx.moveTo(ult.x,ult.y); ctx.lineTo(p.x,p.y); ctx.stroke(); ult=p; desenhou=true; e.preventDefault(); });
+  ['pointerup','pointercancel','pointerleave'].forEach(t=>cv.addEventListener(t,()=>{ ativo=false; }));
+  $('#limpar').onclick=()=>{ ctx.clearRect(0,0,cv.width,cv.height); desenhou=false; };
+  if($('#cpf')) $('#cpf').addEventListener('input',e=>{ let d=e.target.value.replace(/\D/g,'').slice(0,11); e.target.value=d.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2'); });
+  // recorta a área desenhada para posicionar bem no documento
+  const recorte=()=>{ const w=cv.width,h=cv.height,d=ctx.getImageData(0,0,w,h).data; let x0=w,y0=h,x1=0,y1=0;
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(d[(y*w+x)*4+3]>10){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } }
+    if(x1<=x0||y1<=y0) return null; const m=6, c=document.createElement('canvas'); c.width=x1-x0+2*m; c.height=y1-y0+2*m; c.getContext('2d').drawImage(cv,x0-m,y0-m,c.width,c.height,0,0,c.width,c.height); return c.toDataURL('image/png'); };
+  $('#assinar').onclick=async()=>{
+    const er=m=>{ $('#erro').textContent=m; };
+    const nome=$('#nome').value.trim();
+    if(nome.split(/\s+/).length<2) return er('Digite seu nome completo.');
+    if($('#cpf') && $('#cpf').value.replace(/\D/g,'').length!==11) return er('Digite seu CPF.');
+    if($('#nasc') && !$('#nasc').value) return er('Informe sua data de nascimento.');
+    if(!desenhou) return er('Desenhe sua assinatura no quadro.');
+    if(!$('#aceite').checked) return er('Marque a caixa de concordância para assinar.');
+    const img=recorte(); if(!img) return er('Desenhe sua assinatura no quadro.');
+    const b=$('#assinar'); b.disabled=true; b.textContent='Assinando...'; er('');
+    let geo=null; try{ geo=await new Promise(ok=>{ if(!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy}),()=>ok(null),{timeout:8000,maximumAge:60000}); }); }catch(e){}
+    try{
+      const r=await chamar({acao:'assinar',nome,cpf:$('#cpf')?.value||'',nasc:$('#nasc')?.value||'',imagem:img,posicoes:POS,geo,aceite:true,tela:`${screen.width}x${screen.height}`});
+      telaFim(r.pdf, r.codigo);
+    }catch(e){ er(e.message); b.disabled=false; b.textContent='Assinar documento'; }
+  };
+}
+function telaFim(pdf, codigo, ja){
+  $('#app').innerHTML=`<div class="card okbox"><div class="ic">✅</div><h1>${ja?'Este documento já foi assinado':'Documento assinado com sucesso'}</h1>
+    <p class="muted">${esc(INFO?.titulo||'')}${INFO?.assinado_em?' · '+new Date(INFO.assinado_em).toLocaleString('pt-BR'):''}</p>
+    ${pdf?`<p><a class="btn" href="${pdf}" target="_blank" rel="noopener">Baixar documento assinado</a></p>`:''}
+    <p class="muted">Código de verificação: <b>${esc(codigo||INFO?.codigo||'')}</b><br>O escritório já recebeu o documento assinado. Você pode fechar esta página.</p></div>`;
+}
+(async()=>{
+  try{
+    INFO=await chamar({acao:'abrir'});
+    if(INFO.status==='assinado') return telaFim(INFO.pdf, INFO.codigo, true);
+    if(INFO.status!=='pendente'){ $('#app').innerHTML=`<div class="card okbox"><div class="ic">⚠️</div><h1>${INFO.status==='expirado'?'Este link expirou':'Esta solicitação foi cancelada'}</h1><p class="muted">Fale com o escritório para receber um novo link.</p></div>`; return; }
+    telaAssinar(); const b=$('#assinar'); b.disabled=true; b.textContent='Carregando documento...';
+    try{ await renderPdf(INFO.pdf); } finally { b.disabled=false; b.textContent='Assinar documento'; }
+  }catch(e){ $('#app').innerHTML=`<div class="card okbox"><div class="ic">⚠️</div><h1>Não foi possível abrir</h1><p class="muted">${esc(e.message)}</p></div>`; }
+})();
+</script>
+</body>
+</html>
