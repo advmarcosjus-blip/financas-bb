@@ -16,6 +16,7 @@ window.NAV_PROC = [
   {sep:'Documentos'},
   {id:'p_documentos', t:'Gerar documentos', perm:['documentos','gerar']},
   {id:'p_contratos', t:'Contratos gerados', perm:['contratos','ver']},
+  {id:'p_assinaturas', t:'Assinaturas', perm:['documentos','gerar']},
   {id:'p_modelos', t:'Modelos', perm:['modelos','gerenciar']},
   {sep:'Administração', perm:['admin','x']},
   {id:'p_usuarios', t:'Usuários', perm:['admin','x']},
@@ -49,6 +50,7 @@ window.carregarProc = async () => {
   ]).then(r=>{ S.etiquetas=r[5]; S.publicacoes=r[6]||[]; return r; });
   if(ehDono() && lerPref('djen_ultima_busca')!==hoje()) setTimeout(()=>buscarPublicacoes(true).catch(()=>{}), 1500);
   Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c, membros:mb});
+  if(window.carregarAssinaturas) await window.carregarAssinaturas();
 };
 
 window.tituloProc = () => {
@@ -947,7 +949,7 @@ VIEWS.p_documentos = () => {
   </div></div>
   <div class="card" style="margin-top:14px"><div class="row"><span class="grow" id="dResumo" class="muted"></span>
     <label class="chk" style="margin:0 12px 0 0" id="dLancW"><input type="checkbox" id="dLanc" checked> Lançar honorários do contrato no financeiro</label>
-    <button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
+    <button class="btn" id="dAss" title="Gera o PDF e cria o link para o cliente assinar eletronicamente">✍ Enviar para assinatura</button><button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Cada documento sai num arquivo Word separado, idêntico ao modelo. O PDF é convertido pelo próprio Word on-line, no seu OneDrive; na primeira vez a Microsoft pede login e autorização.</p><div class="err" id="dErr"></div></div>`;
   let cli=null;
   const setCli=c=>{ cli=c; const info=$('#dCliInfo');
@@ -1072,6 +1074,16 @@ VIEWS.p_documentos = () => {
       const blob=doc.getZip().generate({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
       arquivos.push({nome:`${m.nome} - ${cli.nome}`.replace(/[\\/:*?"<>|]/g,'-'), blob});
     }
+    if(modoPdf==='assinar'){
+      const b=$('#dAss'); b.disabled=true; b.textContent='Preparando PDF...';
+      try{ const pdfs=[]; for(const a of arquivos) pdfs.push(await converterPdf(token,a.blob)); const unico=await juntarPdfs(pdfs);
+        if(ctr){ await registrarContrato(byId(S.modelos,ctr), d); }
+        const nomes=ids.map(i=>byId(S.modelos,i)?.nome).filter(Boolean);
+        novaAssinatura({blob:unico, cliente_id:cli.id, processo_id:$('#dProc').value||null, titulo:nomes.join(' + ')});
+      }catch(e){ $('#dErr').textContent='Falha ao preparar o PDF: '+(e.message||e); }
+      finally{ b.disabled=false; b.textContent='✍ Enviar para assinatura'; }
+      return;
+    }
     if(modoPdf){
       $('#dPdf').disabled=true; $('#dPdf').textContent='Convertendo...';
       try{ for(const a of arquivos){ const pdf=await converterPdf(token,a.blob); baixarBlob(pdf,a.nome+'.pdf'); } }
@@ -1104,6 +1116,7 @@ VIEWS.p_documentos = () => {
   document.addEventListener('change',e=>{ if(e.target.id==='c_forma_pagamento') formaCartao(); });
   $('#dWord').onclick=()=>gerar(false);
   $('#dPdf').onclick=()=>gerar(true);
+  $('#dAss').onclick=()=>gerar('assinar');
 };
 function baixarBlob(blob,nome){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nome; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000); }
 async function abrirPdf(janela, arquivos){
