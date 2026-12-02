@@ -7,6 +7,8 @@
 <meta name="referrer" content="no-referrer">
 <title>Assinatura de documento · Barbosa e Biondi Advogados</title>
 <link rel="icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Alex+Brush&family=Allura&family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <style>
 :root{--azul:#10284f;--linha:#e3e5e9;--ink:#191919;--ink2:#5f6670;--ok:#0a7d24;--bad:#c62828}
@@ -24,8 +26,15 @@ h1{font-size:19px;margin:0 0 4px}
 label{display:block;margin-bottom:12px}
 label span{display:block;font-size:13px;color:var(--ink2);margin-bottom:4px}
 input[type=text],input[type=date],input[inputmode]{width:100%;padding:11px 12px;border:1px solid #c9ced6;border-radius:8px;font-size:16px}
-.ass-box{border:1.5px dashed #9aa3b0;border-radius:10px;background:#fff;position:relative;touch-action:none}
+.ass-box{border:1.5px dashed #9aa3b0;border-radius:10px;background:#fff;position:relative;touch-action:none;user-select:none;-webkit-user-select:none}
 #cv{width:100%;height:180px;display:block;cursor:crosshair}
+.abas{display:flex;background:#e9ebee;border-radius:9px;padding:3px;margin:0 0 10px}
+.abas button{flex:1;background:transparent;padding:9px;font-size:14.5px;color:var(--ink2);border-radius:7px}
+.abas button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.estilos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.estilos button{background:#fff;border:1.5px solid #d5d9e0;border-radius:10px;padding:10px 8px;min-height:74px;font-weight:400;color:#14213d;font-size:30px;line-height:1.15;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.estilos button.on{border-color:var(--azul);box-shadow:0 0 0 2px rgba(16,40,79,.18)}
+@media(max-width:420px){.estilos{grid-template-columns:1fr}}
 .ass-linha{position:absolute;left:8%;right:8%;bottom:38px;border-bottom:1px solid #c9ced6;pointer-events:none}
 .ass-dica{position:absolute;left:0;right:0;bottom:12px;text-align:center;color:#9aa3b0;font-size:12.5px;pointer-events:none}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -38,6 +47,10 @@ button{font:inherit;border:0;border-radius:8px;padding:12px 18px;font-weight:600
 .erro{color:var(--bad);font-weight:600;margin:10px 0;min-height:1em}
 .okbox{text-align:center;padding:26px 16px}
 .okbox .ic{font-size:46px}
+.foto{display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.foto img{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--linha);background:#f4f5f7}
+.foto label.bt{display:inline-block;background:#e9ebee;border-radius:8px;padding:11px 16px;font-weight:600;cursor:pointer;margin:0}
+.foto input{display:none}
 .lgpd{font-size:12px;color:var(--ink2);line-height:1.45}
 a.btn{display:inline-block;background:var(--azul);color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600}
 </style>
@@ -82,13 +95,26 @@ function telaAssinar(){
     <label><span>Seu nome completo</span><input type="text" id="nome" autocomplete="name"></label>
     ${INFO.pede_cpf?`<label><span>Seu CPF</span><input id="cpf" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00"></label>`:''}
     ${INFO.pede_nasc?`<label><span>Sua data de nascimento</span><input type="date" id="nasc"></label>`:''}
-    <span class="muted" style="display:block;margin-bottom:4px">Desenhe sua assinatura com o dedo ou o mouse</span>
-    <div class="ass-box"><canvas id="cv"></canvas><div class="ass-linha"></div><div class="ass-dica">assine aqui</div></div>
-    <div class="row" style="margin:8px 0 4px"><button class="sec" id="limpar" type="button">Limpar</button></div>
+    ${INFO.pede_selfie||INFO.pede_doc?`<div style="margin:6px 0 10px"><b style="font-size:14.5px">Identificação</b><div class="muted" style="margin-bottom:8px">O escritório pediu fotos para confirmar sua identidade.</div>
+      ${INFO.pede_selfie?`<div class="foto"><img id="pvSelfie" alt=""><div><div style="font-size:14px;margin-bottom:6px">Selfie (foto do seu rosto, de frente)</div><label class="bt">📷 Tirar selfie<input type="file" accept="image/*" capture="user" data-f="selfie"></label></div></div>`:''}
+      ${INFO.pede_doc?`<div class="foto"><img id="pvDoc_frente" alt=""><div><div style="font-size:14px;margin-bottom:6px">Documento com foto (RG ou CNH), frente</div><label class="bt">📄 Fotografar frente<input type="file" accept="image/*" capture="environment" data-f="doc_frente"></label></div></div>
+        <div class="foto"><img id="pvDoc_verso" alt=""><div><div style="font-size:14px;margin-bottom:6px">Verso do documento (se tiver informações)</div><label class="bt">📄 Fotografar verso<input type="file" accept="image/*" capture="environment" data-f="doc_verso"></label></div></div>`:''}</div>`:''}
+    <b style="font-size:14.5px;display:block;margin:6px 0 8px">Sua assinatura</b>
+    <div class="abas" id="abas"><button type="button" data-m="desenhar" class="on">✍ Desenhar</button><button type="button" data-m="digitar">Aa Digitar</button></div>
+    <div id="bxDesenhar">
+      <span class="muted" style="display:block;margin-bottom:4px">Desenhe sua assinatura com o dedo ou o mouse</span>
+      <div class="ass-box"><canvas id="cv"></canvas><div class="ass-linha"></div><div class="ass-dica">assine aqui</div></div>
+      <div class="row" style="margin:8px 0 4px"><button class="sec" id="limpar" type="button">Limpar</button></div>
+    </div>
+    <div id="bxDigitar" style="display:none">
+      <label style="margin-bottom:0"><span>Digite seu nome como quer que apareça na assinatura</span><input type="text" id="txtAss" autocomplete="off" maxlength="60"></label>
+      <span class="muted" style="display:block;margin-top:10px">Escolha o estilo</span>
+      <div class="estilos" id="estilos"></div>
+    </div>
     <label class="chk"><input type="checkbox" id="aceite"><span style="display:inline;color:var(--ink);font-size:14px">Li o documento e concordo em assiná-lo eletronicamente. Declaro que sou ${esc(INFO.signatario)} e que esta assinatura tem a mesma validade da minha assinatura de próprio punho (MP 2.200-2/2001, art. 10, § 2º, e Lei 14.063/2020).</span></label>
     <div class="erro" id="erro"></div>
     <button class="pri" id="assinar">Assinar documento</button>
-    <p class="lgpd">Para comprovar a assinatura, registramos nome, CPF, data e hora, endereço IP, dispositivo e, se você permitir, a localização. Esses dados são usados só para dar validade a este documento e ficam guardados pelo escritório Barbosa e Biondi Advogados, nos termos da Lei Geral de Proteção de Dados (Lei 13.709/2018). Dúvidas: advmarcos.jus@gmail.com.</p>
+    <p class="lgpd">Para comprovar a assinatura, registramos nome, CPF, data e hora, endereço IP, dispositivo${INFO.pede_selfie||INFO.pede_doc?', as fotos de identificação':''} e, se você permitir, a localização. Esses dados são usados só para dar validade a este documento e ficam guardados pelo escritório Barbosa e Biondi Advogados, nos termos da Lei Geral de Proteção de Dados (Lei 13.709/2018). Dúvidas: advmarcos.jus@gmail.com.</p>
   </div>`;
   // assinatura desenhada
   const cv=$('#cv'), ctx=cv.getContext('2d'); let desenhou=false, ativo=false, ult=null;
@@ -99,9 +125,28 @@ function telaAssinar(){
   cv.addEventListener('pointermove',e=>{ if(!ativo) return; const p=pt(e); ctx.beginPath(); ctx.moveTo(ult.x,ult.y); ctx.lineTo(p.x,p.y); ctx.stroke(); ult=p; desenhou=true; e.preventDefault(); });
   ['pointerup','pointercancel','pointerleave'].forEach(t=>cv.addEventListener(t,()=>{ ativo=false; }));
   $('#limpar').onclick=()=>{ ctx.clearRect(0,0,cv.width,cv.height); desenhou=false; };
+  // assinatura digitada, exibida em letra cursiva
+  const ESTILOS=[['Great Vibes',''],['Alex Brush',''],['Allura',''],['Dancing Script','600']];
+  let MODO='desenhar', ESTILO=ESTILOS[0][0], txtEditado=false;
+  const txt=$('#txtAss');
+  const pintaEstilos=()=>{ const t=txt.value.trim()||'Seu nome'; $('#estilos').innerHTML=ESTILOS.map(([f,w])=>`<button type="button" data-f="${f}" class="${f===ESTILO?'on':''}" style="font-family:'${f}',cursive;${w?'font-weight:'+w+';font-size:26px;':''}">${esc(t)}</button>`).join(''); $('#estilos').querySelectorAll('button').forEach(b=>b.onclick=()=>{ ESTILO=b.dataset.f; pintaEstilos(); }); };
+  txt.addEventListener('input',()=>{ txtEditado=true; pintaEstilos(); });
+  $('#nome').addEventListener('input',()=>{ if(!txtEditado){ txt.value=$('#nome').value; pintaEstilos(); } });
+  document.querySelectorAll('#abas button').forEach(b=>b.onclick=()=>{ MODO=b.dataset.m; document.querySelectorAll('#abas button').forEach(x=>x.classList.toggle('on',x===b)); $('#bxDesenhar').style.display=MODO==='desenhar'?'':'none'; $('#bxDigitar').style.display=MODO==='digitar'?'':'none'; if(MODO==='digitar'){ if(!txt.value.trim()) txt.value=$('#nome').value; pintaEstilos(); } else ajusta(); });
+  pintaEstilos();
+  const imgDigitada=async()=>{ const t=txt.value.trim(); const w=(ESTILOS.find(e=>e[0]===ESTILO)||[])[1]||'400';
+    const fonte=s=>`${w} ${s}px "${ESTILO}"`; try{ await document.fonts.load(fonte(110),t); }catch(e){}
+    const c=document.createElement('canvas'), g=c.getContext('2d'); let tam=120; g.font=fonte(tam); let lw=g.measureText(t).width; if(lw>1500){ tam=Math.floor(tam*1500/lw); g.font=fonte(tam); lw=g.measureText(t).width; }
+    c.width=Math.ceil(lw+tam); c.height=Math.ceil(tam*1.9); g.font=fonte(tam); g.fillStyle='#14213d'; g.textBaseline='middle'; g.fillText(t,tam*0.4,c.height/2);
+    return cortar(c); };
+  // fotos: reduz para no máximo 1280 px e JPEG, para enviar rápido
+  const FOTOS={};
+  const reduzir=f=>new Promise((ok,err)=>{ const img=new Image(); img.onload=()=>{ const m=1280, k=Math.min(1,m/Math.max(img.width,img.height)); const c=document.createElement('canvas'); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(img.src); ok(c.toDataURL('image/jpeg',0.82)); }; img.onerror=()=>err(new Error('Não consegui ler a foto. Tente de novo.')); img.src=URL.createObjectURL(f); });
+  document.querySelectorAll('input[data-f]').forEach(inp=>inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return; try{ const d=await reduzir(f); FOTOS[inp.dataset.f]=d; const pv=$('#pv'+inp.dataset.f.charAt(0).toUpperCase()+inp.dataset.f.slice(1)); if(pv) pv.src=d; }catch(e){ $('#erro').textContent=e.message; } });
   if($('#cpf')) $('#cpf').addEventListener('input',e=>{ let d=e.target.value.replace(/\D/g,'').slice(0,11); e.target.value=d.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2'); });
   // recorta a área desenhada para posicionar bem no documento
-  const recorte=()=>{ const w=cv.width,h=cv.height,d=ctx.getImageData(0,0,w,h).data; let x0=w,y0=h,x1=0,y1=0;
+  const recorte=()=>cortar(cv);
+  const cortar=cv=>{ const w=cv.width,h=cv.height,d=cv.getContext('2d').getImageData(0,0,w,h).data; let x0=w,y0=h,x1=0,y1=0;
     for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(d[(y*w+x)*4+3]>10){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } }
     if(x1<=x0||y1<=y0) return null; const m=6, c=document.createElement('canvas'); c.width=x1-x0+2*m; c.height=y1-y0+2*m; c.getContext('2d').drawImage(cv,x0-m,y0-m,c.width,c.height,0,0,c.width,c.height); return c.toDataURL('image/png'); };
   $('#assinar').onclick=async()=>{
@@ -110,13 +155,16 @@ function telaAssinar(){
     if(nome.split(/\s+/).length<2) return er('Digite seu nome completo.');
     if($('#cpf') && $('#cpf').value.replace(/\D/g,'').length!==11) return er('Digite seu CPF.');
     if($('#nasc') && !$('#nasc').value) return er('Informe sua data de nascimento.');
-    if(!desenhou) return er('Desenhe sua assinatura no quadro.');
+    if(INFO.pede_selfie && !FOTOS.selfie) return er('Tire a selfie para continuar.');
+    if(INFO.pede_doc && !FOTOS.doc_frente) return er('Fotografe a frente do seu documento.');
+    if(MODO==='desenhar' && !desenhou) return er('Desenhe sua assinatura no quadro.');
+    if(MODO==='digitar' && txt.value.trim().length<3) return er('Digite seu nome para a assinatura.');
     if(!$('#aceite').checked) return er('Marque a caixa de concordância para assinar.');
-    const img=recorte(); if(!img) return er('Desenhe sua assinatura no quadro.');
+    const img=MODO==='digitar'? await imgDigitada() : recorte(); if(!img) return er(MODO==='digitar'?'Digite seu nome para a assinatura.':'Desenhe sua assinatura no quadro.');
     const b=$('#assinar'); b.disabled=true; b.textContent='Assinando...'; er('');
     let geo=null; try{ geo=await new Promise(ok=>{ if(!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy}),()=>ok(null),{timeout:8000,maximumAge:60000}); }); }catch(e){}
     try{
-      const r=await chamar({acao:'assinar',nome,cpf:$('#cpf')?.value||'',nasc:$('#nasc')?.value||'',imagem:img,posicoes:POS,geo,aceite:true,tela:`${screen.width}x${screen.height}`});
+      const r=await chamar({acao:'assinar',nome,cpf:$('#cpf')?.value||'',nasc:$('#nasc')?.value||'',imagem:img,posicoes:POS,geo,aceite:true,modo:MODO==='digitar'?'digitada':'desenhada',estilo:MODO==='digitar'?ESTILO:'',selfie:FOTOS.selfie||null,doc_frente:FOTOS.doc_frente||null,doc_verso:FOTOS.doc_verso||null,tela:`${screen.width}x${screen.height}`});
       telaFim(r.pdf, r.codigo);
     }catch(e){ er(e.message); b.disabled=false; b.textContent='Assinar documento'; }
   };
