@@ -647,10 +647,13 @@ function finBase(){
   return {L,sum,doMes,rec,desp,pend,venc,contas};
 }
 WIDGETS.fin = {
-  saldo:{t:'Saldo em contas',tam:'kpi',f:()=>{ const {contas}=finBase(); const s=contas.reduce((a,c)=>a+saldoConta(c),0); return kpiHtml('Saldo em contas',brl(s),contas.length+' conta(s) ativa(s)',s<0?'neg':''); }},
+  saldo:{t:'Saldo em contas',tam:'kpi',f:()=>{ const {contas}=finBase(); const s=contas.reduce((a,c)=>a+saldoConta(c),0); const {pend,sum}=finBase(); const proj=s+sum(pend.filter(l=>l.tipo==='receita'))-sum(pend.filter(l=>l.tipo==='despesa'&&byId(S.contas,l.conta_id)?.tipo!=='cartao')); return kpiHtml('Saldo em contas',brl(s),'após receber e pagar o pendente: '+brl(proj),s<0?'neg':''); }},
   rec_mes:{t:'Receitas do mês',tam:'kpi',f:()=>{ const {rec,sum}=finBase(); return kpiHtml('Receitas do mês',brl(sum(rec)),brl(sum(rec.filter(l=>l.pago)))+' recebido'); }, ir:()=>{ relLimpar('lanc'); LF.tipo='receita'; S.view='lancamentos'; render(); }},
   desp_mes:{t:'Despesas do mês',tam:'kpi',f:()=>{ const {desp,sum}=finBase(); return kpiHtml('Despesas do mês',brl(sum(desp)),brl(sum(desp.filter(l=>l.pago)))+' pago'); }, ir:()=>{ relLimpar('lanc'); LF.tipo='despesa'; S.view='lancamentos'; render(); }},
-  res_mes:{t:'Resultado do mês',tam:'kpi',f:()=>{ const {rec,desp,sum}=finBase(); const r=sum(rec)-sum(desp); return kpiHtml('Resultado do mês',brl(r),'previsto (competência)',r<0?'neg':'pos'); }},
+  // resultado do mês: o que de fato entrou menos o que saiu; o previsto (incluindo o que ainda vai entrar/sair) fica embaixo
+  res_mes:{t:'Resultado do mês',tam:'kpi',f:()=>{ const {L,rec,desp,sum}=finBase(); const noMes=l=>l.pago && ym(l.data_pagamento||l.data)===S.mes;
+    const real=sum(L.filter(l=>l.tipo==='receita'&&noMes(l)))-sum(L.filter(l=>l.tipo==='despesa'&&noMes(l))), prev=sum(rec)-sum(desp);
+    return kpiHtml('Resultado do mês',brl(real),'realizado · previsto '+brl(prev),real<0?'neg':'pos'); }},
   a_receber:{t:'Total a receber',tam:'kpi',f:()=>{ const {pend,sum}=finBase(); return kpiHtml('Total a receber',brl(sum(pend.filter(l=>l.tipo==='receita')))); }, ir:()=>{ relLimpar('pend'); PDF.tipo='receita'; S.view='pendentes'; render(); }},
   a_pagar:{t:'Total a pagar',tam:'kpi',f:()=>{ const {pend,sum}=finBase(); return kpiHtml('Total a pagar',brl(sum(pend.filter(l=>l.tipo==='despesa')))); }, ir:()=>{ relLimpar('pend'); PDF.tipo='despesa'; S.view='pendentes'; render(); }},
   vencidos:{t:'Vencidos',tam:'kpi',f:()=>{ const {venc,sum}=finBase(); return kpiHtml('Vencidos',venc.length,brl(sum(venc)),venc.length?'neg':''); }, ir:()=>{ relLimpar('pend'); PDF.sit='vencido'; S.view='pendentes'; render(); }},
