@@ -1291,7 +1291,7 @@ VIEWS.relatorios = () => {
     <div class="card"><h3>Evolução no período</h3><div class="chart-box"><canvas id="chRelFluxo"></canvas></div></div>
     <div class="card"><h3>Despesas por ${RF.agrupar==='dre'?'categoria':AGR[RF.agrupar].toLowerCase()}</h3><div class="chart-box"><canvas id="chRelPizza"></canvas></div></div>
   </div>
-  ${htmlFluxo(fluxoCaixa(RF.preset==='tudo'?null:de, ate, escs, RF.contas.filter(x=>x!=='∅')))}
+  ${htmlFluxo(fluxoDoRelatorio(RF, de, ate, escs))}
   <div class="card" style="margin-top:14px;padding:0"><div style="padding:16px 18px 0"><h3>${RF.agrupar==='dre'?'Demonstrativo de resultado':'Resumo por '+AGR[RF.agrupar].toLowerCase()} <span class="muted no-print" style="font-weight:400">${RF.agrupar!=='dre'?'· clique numa linha para filtrar':''}</span></h3></div><div class="tbl-wrap" style="max-height:none">${tabAgr}</div></div>
   <div class="card" style="margin-top:14px;padding:0" id="relDet"><div style="padding:16px 18px 0" class="row"><h3 class="grow">Todos os lançamentos (${L.length})</h3>
     <select class="no-print" onchange="relSet('ordem',this.value)" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:12px"><option value="data" ${RF.ordem==='data'?'selected':''}>Ordenar por data</option><option value="valor" ${RF.ordem==='valor'?'selected':''}>Por valor</option><option value="desc" ${RF.ordem==='desc'?'selected':''}>Por descrição</option></select></div>
@@ -1319,19 +1319,28 @@ VIEWS.relatorios = () => {
   } else $('#chRelPizza').parentElement.innerHTML='<div class="empty">Sem despesas no filtro.</div>';
 };
 /* ===== Fluxo de caixa: saldo inicial + entradas − saídas = saldo final, só o que foi pago/recebido ===== */
-function fluxoCaixa(de, ate, escs, contasSel){
+/* filtros de conteúdo (categoria, cliente, situação etc.): com eles ativos, o fluxo mostra só o movimento filtrado, sem saldo de conta */
+const relFiltroConteudo = RF => !!(RF.tipo||(RF.sit&&RF.sit!=='pago')||RF.cats.length||RF.favs.length||RF.clis.length||RF.nat||RF.procs.length||RF.vmin!==''||RF.vmax!==''||RF.parc||RF.busca);
+function fluxoDoRelatorio(RF, de, ate, escs){
+  const Lc = relDados({...RF, regime:'caixa', sit: RF.sit==='aberto'||RF.sit==='vencido' ? RF.sit : ''}).L;
+  const Lp = relDados({...RF, regime:'vencimento', sit: RF.sit==='pago' ? 'pago' : 'aberto'}).L.filter(l=>!l.pago);
+  return fluxoCaixa(RF.preset==='tudo'?null:de, ate, escs, RF.contas.filter(x=>x!=='∅'), {Lc, Lp, conteudo:relFiltroConteudo(RF)});
+}
+function fluxoCaixa(de, ate, escs, contasSel, filt=null){
   let contas=S.contas.filter(c=>escs.includes(c.escopo) && c.tipo!=='cartao');
   if(contasSel && contasSel.length) contas=contas.filter(c=>contasSel.includes(c.id));
   const ids=new Set(contas.map(c=>c.id));
   const mov=[]; // {d, conta, v, interno, l}
-  for(const l of S.lanc){
+  const base = filt ? (filt.conteudo ? filt.Lc : S.lanc) : S.lanc;
+  for(const l of base){
     if(!l.pago) continue; const d=l.data_pagamento||l.data; if(!d) continue; const v=Number(l.valor);
     if(l.tipo==='transferencia'){
       const a=ids.has(l.conta_id), b=ids.has(l.conta_destino_id), interno=a&&b;
       if(a) mov.push({d,conta:l.conta_id,v:-v,interno,l}); if(b) mov.push({d,conta:l.conta_destino_id,v:v,interno,l});
     } else if(ids.has(l.conta_id)) mov.push({d,conta:l.conta_id,v:l.tipo==='receita'?v:-v,interno:false,l});
   }
-  const ini0=Object.fromEntries(contas.map(c=>[c.id,Number(c.saldo_inicial)||0]));
+  const semSaldo = !!(filt && filt.conteudo);
+  const ini0=Object.fromEntries(contas.map(c=>[c.id,semSaldo?0:(Number(c.saldo_inicial)||0)]));
   if(!de){ const ds=mov.map(m=>m.d).sort(); de=ds[0]||hoje(); }
   const porConta=contas.map(c=>{ const ms=mov.filter(m=>m.conta===c.id); const antes=ms.filter(m=>m.d<de).reduce((a,m)=>a+m.v,0);
     const per=ms.filter(m=>m.d>=de&&m.d<=ate); const ent=per.filter(m=>m.v>0).reduce((a,m)=>a+m.v,0), sai=-per.filter(m=>m.v<0).reduce((a,m)=>a+m.v,0);
@@ -1343,14 +1352,14 @@ function fluxoCaixa(de, ate, escs, contasSel){
   const grupos={}; ext.forEach(m=>{ const k=chave(m); const g=grupos[k]=grupos[k]||{k,ent:0,sai:0}; if(m.v>0) g.ent+=m.v; else g.sai-=m.v; });
   let saldo=tot.si; const linhas=Object.values(grupos).sort((a,b)=>a.k.localeCompare(b.k)).map(g=>{ const si=saldo; saldo+=g.ent-g.sai; return {...g,si,sf:saldo}; });
   // previsto: o que vence no período e ainda não foi pago/recebido (fora cartão)
-  const pend=S.lanc.filter(l=>!l.pago && l.tipo!=='transferencia' && escs.includes(l.escopo) && byId(S.contas,l.conta_id)?.tipo!=='cartao' && (l.vencimento||l.data)<=ate && (!contasSel||!contasSel.length||contasSel.includes(l.conta_id)));
+  const pend=(filt ? filt.Lp : S.lanc.filter(l=>!l.pago && escs.includes(l.escopo) && (l.vencimento||l.data)<=ate && (!contasSel||!contasSel.length||contasSel.includes(l.conta_id)))).filter(l=>!l.pago && l.tipo!=='transferencia' && byId(S.contas,l.conta_id)?.tipo!=='cartao');
   const aRec=pend.filter(l=>l.tipo==='receita').reduce((a,l)=>a+Number(l.valor),0), aPag=pend.filter(l=>l.tipo==='despesa').reduce((a,l)=>a+Number(l.valor),0);
-  return {de,ate,porConta,tot,linhas,longo,aRec,aPag,prev:tot.sf+aRec-aPag};
+  return {de,ate,porConta:semSaldo?porConta.filter(x=>x.ent||x.sai):porConta,tot,linhas,longo,aRec,aPag,prev:tot.sf+aRec-aPag,semSaldo};
 }
 const diasEntreIso=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
 function htmlFluxo(F){
   const cel=(v,cls='')=>`<td class="num ${cls}">${brl(v)}</td>`;
-  return `<div class="card" style="margin-top:14px;padding:0"><div style="padding:16px 18px 0"><h3>Fluxo de caixa <span class="muted" style="font-weight:400">· ${fdata(F.de)} a ${fdata(F.ate)} · só o que foi efetivamente pago ou recebido</span></h3></div>
+  return `<div class="card" style="margin-top:14px;padding:0"><div style="padding:16px 18px 0"><h3>Fluxo de caixa <span class="muted" style="font-weight:400">· ${fdata(F.de)} a ${fdata(F.ate)} · só o que foi efetivamente pago ou recebido${F.semSaldo?' · <b>movimento dos lançamentos filtrados</b> (saldo das contas não se aplica com filtros de categoria, cliente etc.)':''}</span></h3></div>
   <div class="tbl-wrap" style="max-height:none"><table id="tblFluxoC"><thead><tr><th>Conta</th><th class="num">Saldo inicial</th><th class="num">Entradas</th><th class="num">Saídas</th><th class="num">Saldo final</th></tr></thead><tbody>
   ${F.porConta.map(x=>`<tr><td>${esc(x.c.nome)}${x.c.escopo==='pessoal'?' <span class="muted">(Pessoal)</span>':''}</td>${cel(x.si,x.si<0?'neg':'')}${cel(x.ent,'pos')}${cel(x.sai,'neg')}${cel(x.sf,x.sf<0?'neg':'')}</tr>`).join('')}
   <tr><td><b>Total</b></td><td class="num"><b>${brl(F.tot.si)}</b></td><td class="num pos"><b>${brl(F.tot.ent)}</b></td><td class="num neg"><b>${brl(F.tot.sai)}</b></td><td class="num ${F.tot.sf<0?'neg':''}"><b>${brl(F.tot.sf)}</b></td></tr>
@@ -1383,7 +1392,7 @@ window.exportarRelatorio = (ctx='rel') => {
   const sum=t=>L.filter(l=>l.tipo===t).reduce((s,l)=>s+Number(l.valor),0);
   const res=[['Relatório Barbosa e Biondi Advogados'],['Filtros', relResumoTexto(de,ate,RF)],['Gerado em', new Date().toLocaleString('pt-BR')],[],['Receitas',sum('receita')],['Despesas',sum('despesa')],['Resultado',sum('receita')-sum('despesa')],['Em aberto',L.filter(l=>!l.pago&&l.tipo!=='transferencia').reduce((s,l)=>s+Number(l.valor),0)],['Lançamentos',L.length]];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(res), 'Resumo');
-  if(ctx==='rel'){ const escs=RF.escopo==='ambos'?['pessoal','escritorio']:[S.escopo]; const F=fluxoCaixa(RF.preset==='tudo'?null:de, ate, escs, RF.contas.filter(x=>x!=='∅'));
+  if(ctx==='rel'){ const escs=RF.escopo==='ambos'?['pessoal','escritorio']:[S.escopo]; const F=fluxoDoRelatorio(RF, de, ate, escs);
     const fc=[['Fluxo de caixa', fdata(F.de)+' a '+fdata(F.ate)],[],['Conta','Saldo inicial','Entradas','Saídas','Saldo final']].concat(F.porConta.map(x=>[x.c.nome,x.si,x.ent,x.sai,x.sf]),[['Total',F.tot.si,F.tot.ent,F.tot.sai,F.tot.sf]],
       F.aRec||F.aPag?[[],['Previsto até '+fdata(F.ate),'','+ a receber',F.aRec,''],['','','− a pagar',F.aPag,''],['','','Saldo previsto','',F.prev]]:[],
       [[],[F.longo?'Mês':'Dia','Saldo inicial','Entradas','Saídas','Saldo final']], F.linhas.map(g=>[F.longo?g.k:fdata(g.k),g.si,g.ent,g.sai,g.sf]));
