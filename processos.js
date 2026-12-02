@@ -460,7 +460,12 @@ function assinatura(c){
 }
 window.formCliente = (id, aoSalvar) => {
   const c = id ? byId(S.clientes,id) : {tipo:'PF',nome:'',genero:'',nacionalidade:'brasileiro(a)',estado_civil:'',profissao:'',rg:'',orgao_rg:'PCMG',documento:'',nascimento:'',telefone:'',email:'',endereco:'',cidade:'',obs:'',ativo:true};
-  abrirModal(`<h3>${id?'Editar':'Novo'} cliente</h3>
+  abrirModal(`<h3 style="display:flex;align-items:center;gap:10px">${id?'Editar':'Novo'} cliente<span style="flex:1"></span><button class="btn sm" id="kPjeBtn" type="button" title="Cole o quadro de partes do PJe ou do eproc para preencher nome e CPF/CNPJ">📋 Colar do PJe</button></h3>
+  <div class="s4" id="kPjeBox" style="display:none;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px 12px;margin-bottom:12px">
+    <div class="muted" style="font-size:12.5px;margin-bottom:6px">No PJe, abra os detalhes do processo, selecione o quadro <b>Polo ativo / Polo passivo</b>, copie (Ctrl+C) e cole aqui (Ctrl+V). Depois clique na parte que é este cliente.</div>
+    <textarea id="kPjeTxt" rows="4" style="width:100%" placeholder="Cole aqui o quadro de partes"></textarea>
+    <div id="kPjeLista" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+  </div>
   <div class="fgrid">
     <label class="f"><span>Tipo</span><select id="kTipo"><option value="PF">Pessoa física</option><option value="PJ">Pessoa jurídica</option></select></label>
     <label class="f"><span>Gênero (para os documentos)</span><select id="kGen"><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option></select></label>
@@ -509,6 +514,27 @@ window.formCliente = (id, aoSalvar) => {
     $('#kRepBox').querySelector('.fgrid').style.display = mostra?'':'none';
     $('#kRepBox').style.borderColor = mostra?'#f0d48a':'var(--line)'; $('#kRepBox').style.background = mostra?'#fffaf0':'#fafbfc';
     if(pj && !$('#kRepQ').value) $('#kRepQ').value='seu sócio-administrador'; };
+  // colar quadro de partes do PJe/eproc: o sistema lê nome e CPF/CNPJ e preenche
+  const semAc=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+  const lerPartes=txt=>{ const out=[]; let polo='';
+    String(txt||'').split(/\r?\n/).forEach(l0=>{ const l=l0.trim(); if(!l) return;
+      if(/^polo\s+(ativo|passivo)/i.test(l)){ polo=/ativo/i.test(l)?'Polo ativo':'Polo passivo'; return; }
+      const m=l.match(/^(.+?)\s+-\s+(CPF|CNPJ)\s*:?\s*([\d.\/\-]{11,20})\s*(?:\(([^)]+)\))?/i) || l.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+      if(!m) return;
+      const comDoc=m.length>4 && /CPF|CNPJ/i.test(m[2]||''), papel=(comDoc?m[4]:m[2])||'';
+      if(/ADVOGAD|PROCURADOR|DEFENSOR|OAB/i.test(papel+' '+l)) return;
+      out.push({nome:m[1].trim(), tipoDoc:comDoc?m[2].toUpperCase():'', doc:comDoc?m[3]:'', papel:papel.trim(), polo});
+    });
+    return out; };
+  const tit=n=>n.toLowerCase().replace(/(^|\s)(\S)/g,(a,b,c)=>b+c.toUpperCase()).replace(/\s(De|Da|Do|Das|Dos|E)\s/g,m=>m.toLowerCase());
+  const pintaPje=()=>{ const P=lerPartes($('#kPjeTxt').value), atual=semAc($('#kNome').value);
+    $('#kPjeLista').innerHTML = P.length ? P.map((p,i)=>`<button type="button" class="btn sm${atual&&(semAc(p.nome)===atual||semAc(p.nome).startsWith(atual)||atual.startsWith(semAc(p.nome)))?' pri':''}" data-i="${i}" title="${esc(p.polo)}">${esc(p.nome)} · ${p.doc?esc(p.tipoDoc+' '+p.doc):'sem documento'}${p.papel?' · '+esc(p.papel.toLowerCase()):''}</button>`).join('') : ($('#kPjeTxt').value.trim()?'<span class="muted" style="font-size:12.5px">Não encontrei partes no texto colado. Copie o quadro inteiro de Polo ativo / Polo passivo.</span>':'');
+    $('#kPjeLista').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ const p=P[+b.dataset.i];
+      if(!$('#kNome').value.trim()) $('#kNome').value=tit(p.nome);
+      if(p.doc){ $('#kDoc').value=p.doc; $('#kTipo').value=p.tipoDoc==='CNPJ'?'PJ':'PF'; ajusta(); }
+      $('#kPjeBox').style.display='none'; toast(p.doc?'Nome e '+p.tipoDoc+' preenchidos. Confira e salve.':'Esta parte não tem documento no PJe.'); }); };
+  $('#kPjeBtn').onclick=()=>{ const b=$('#kPjeBox'); b.style.display=b.style.display==='none'?'':'none'; if(b.style.display==='') $('#kPjeTxt').focus(); };
+  $('#kPjeTxt').addEventListener('input',pintaPje);
   $('#kTipo').onchange=ajusta; $('#kNasc').addEventListener('change',ajusta); $('#kInc').onchange=ajusta; $('#kRep').onchange=ajusta; ajusta();
   $('#kRepNovo').onclick=()=>{ const est=coletar(); formCliente(null, novo=>{ formCliente(id, aoSalvar); setTimeout(()=>{ restaurar(est); $('#kRep').innerHTML+= ''; if(![...$('#kRep').options].some(o=>o.value===novo.id)) $('#kRep').add(new Option(novo.nome, novo.id)); $('#kRep').value=novo.id; ajusta(); },50); }); };
   $('#kGen').onchange=()=>{ const g=$('#kGen').value, n=$('#kNac'); if(/^brasileir/.test(n.value)||!n.value) n.value = g==='F'?'brasileira':g==='M'?'brasileiro':'brasileiro(a)'; };
