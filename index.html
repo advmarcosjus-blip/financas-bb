@@ -1794,8 +1794,9 @@ window.formLanc = (id, pre={}) => {
         if(semFim && i>0 && d>addMeses(hoje(),REC_HORIZ)) break;
         const r={...base, valor:v, data:d, grupo_id:grupo, parcela:n>1?i+1:null, total_parcelas:n>1&&!semFim?n:null};
         if(semFim) r.recorrente=true;
-        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; if(rep==='fixo' && d>hoje()) r.previsto=true; }
+        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; }
         else if(tipo!=='transferencia'){ r.vencimento=addMeses(venc,i); if(i>0){ r.pago=false; r.data_pagamento=null; } }
+        r.previsto = !!(ehCartao && rep==='fixo' && d>hoje());
         rows.push(r);
       }
       const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc);
@@ -1947,6 +1948,7 @@ function confirmar(msg, fn, rot='Excluir', cls='danger'){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=47"></script>
+<script src="processos.js?v=48"></script>
+<script src="assinaturas.js?v=1"></script>
 </body>
 </html>
