@@ -24,7 +24,7 @@ const soDig = s => String(s||'').replace(/\D/g,'');
 
 window.carregarAssinaturas = async () => {
   if(!pode('documentos','gerar')) { S.assinaturas=[]; return; }
-  const r=await sb.from('assinaturas').select('id,created_at,cliente_id,processo_id,titulo,token,codigo,status,expira_em,signatario_nome,signatario_contato,assinado_em,arquivo_original,arquivo_assinado,hash_assinado,eventos,evidencias,exige_selfie,exige_doc').order('created_at',{ascending:false});
+  const r=await sb.from('assinaturas').select('id,created_at,cliente_id,processo_id,titulo,token,codigo,status,expira_em,signatario_nome,signatario_contato,assinado_em,arquivo_original,arquivo_assinado,hash_assinado,eventos,evidencias,exige_selfie,exige_doc,exige_codigo,signatario_email').order('created_at',{ascending:false});
   S.assinaturas = r.error ? [] : r.data;
 };
 
@@ -38,7 +38,7 @@ VIEWS.p_assinaturas = () => {
     <span class="grow"></span><button class="btn pri" onclick="novaAssinatura()">+ Enviar documento para assinatura</button></div>
   <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Enviado em</th><th>Documento</th><th>Signatário</th><th>Situação</th><th>Código</th><th></th></tr></thead><tbody>
   ${L.map(a=>{ const st=assStatus(a), [t,c]=ASS_ST[st]; const cli=byId(S.clientes,a.cliente_id);
-    return `<tr><td>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🪪</span>':''}${cli?`<br><span class="muted" style="font-size:12.5px">${esc(nomeCliExib(cli))}</span>`:''}</td>
+    return `<tr><td>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🪪</span>':''}${a.exige_codigo?' <span title="Código por e-mail">✉️</span>':''}${cli?`<br><span class="muted" style="font-size:12.5px">${esc(nomeCliExib(cli))}</span>`:''}</td>
     <td>${esc(a.signatario_nome)}${a.signatario_contato?`<br><span class="muted" style="font-size:12.5px">${esc(a.signatario_contato)}</span>`:''}</td>
     <td><span class="pill ${c}">${t}</span>${a.assinado_em?`<br><span class="muted" style="font-size:12px">${new Date(a.assinado_em).toLocaleString('pt-BR')} · aberto ${(a.eventos||[]).filter(e=>e.e==='visualizou').length}x</span>`:st==='pendente'?`<br><span class="muted" style="font-size:12px">${(n=>n?`abriu ${n} ${n>1?'vezes':'vez'}`:'ainda não abriu')((a.eventos||[]).filter(e=>e.e==='visualizou').length)}</span>`:''}</td>
     <td style="font-family:monospace">${a.codigo}</td>
@@ -76,7 +76,7 @@ window.assDetalhes = id => {
   abrirModal(`<h3>${esc(a.titulo)}</h3>
     <p><span class="pill ${ASS_ST[st][1]}">${ASS_ST[st][0]}</span> · código <b style="font-family:monospace">${a.codigo}</b>${cli?` · ${esc(nomeCliExib(cli))}`:''}</p>
     <p class="muted" style="font-size:13px">Signatário: ${esc(a.signatario_nome)}${a.signatario_contato?' · '+esc(a.signatario_contato):''} · válido até ${new Date(a.expira_em).toLocaleDateString('pt-BR')}</p>
-    ${a.exige_selfie||a.exige_doc?`<p class="muted" style="font-size:12.5px">Exigido: ${[a.exige_selfie?'selfie':'',a.exige_doc?'foto do documento':''].filter(Boolean).join(' e ')}</p>`:''}
+    ${a.exige_selfie||a.exige_doc||a.exige_codigo?`<p class="muted" style="font-size:12.5px">Exigido: ${[a.exige_selfie?'selfie':'',a.exige_doc?'foto do documento':'',a.exige_codigo?'código enviado a '+esc(a.signatario_email||''):''].filter(Boolean).join(' e ')}</p>`:''}
     ${a.hash_assinado?`<p class="muted" style="font-size:12px;word-break:break-all">SHA-256 do assinado: ${a.hash_assinado}</p>`:''}
     ${Object.keys(a.evidencias?.fotos||{}).length?`<div id="asFotos" style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0">Carregando fotos...</div>`:''}
     <h4 style="margin:12px 0 6px">Histórico · link aberto ${(a.eventos||[]).filter(e=>e.e==='visualizou').length} vez(es)</h4>
@@ -111,20 +111,25 @@ window.novaAssinatura = (pre={}) => {
     <label class="f"><span>Validade do link (dias)</span><input id="naDias" type="number" min="1" max="90" value="15"></label>
     <div class="s2" style="margin:2px 0 8px"><div class="muted" style="font-size:12.5px;margin-bottom:6px">Exigir do signatário, além da assinatura:</div>
       <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="naSelfie" ${lsGet('fbb_ass_selfie')==='1'?'checked':''}> Selfie (foto do rosto no momento da assinatura)</label>
-      <label class="chk" style="margin-bottom:0"><input type="checkbox" id="naDoc" ${lsGet('fbb_ass_doc')==='1'?'checked':''}> Foto do documento de identidade (RG ou CNH)</label></div>
+      <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="naDoc" ${lsGet('fbb_ass_doc')==='1'?'checked':''}> Foto do documento de identidade (RG ou CNH)</label>
+      <label class="chk" style="margin-bottom:0"><input type="checkbox" id="naCod" ${lsGet('fbb_ass_cod')!=='0'?'checked':''}> Código de confirmação enviado ao e-mail do signatário</label>
+      <label class="f" id="wNaEmail" style="margin:8px 0 0;max-width:420px"><span>E-mail que recebe o código</span><input id="naEmail" type="email" placeholder="email@exemplo.com"></label></div>
   </div>
   <div class="muted" style="font-size:12.5px">A assinatura entra acima do nome do cliente nos blocos de assinatura e o PDF final ganha carimbo em todas as páginas e uma página de registro com IP, data e hora, dispositivo e código de verificação.</div>
   <div class="err" id="naErr"></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="naOk">Criar link de assinatura</button></div>`, {medio:true});
   const preencher=()=>{ const c=byId(S.clientes,$('#naCli').value); const rep=c&&typeof precisaRep==='function'&&precisaRep(c)?byId(S.clientes,c.representante_id):null; const s=rep||c;
-    $('#naNome').value=s?.nome||''; $('#naCpf').value=s?.documento||''; $('#naCont').value=s?.telefone||s?.email||''; $('#naNasc').value='';
+    $('#naNome').value=s?.nome||''; $('#naCpf').value=s?.documento||''; $('#naCont').value=s?.telefone||s?.email||''; $('#naNasc').value=''; $('#naEmail').value=s?.email||c?.email||'';
     $('#naProc').innerHTML='<option value="">—</option>'+S.processos.filter(p=>c&&p.cliente_id===c.id).map(p=>`<option value="${p.id}" ${p.id===pre.processo_id?'selected':''}>${esc(p.numero||p.acao||'')}</option>`).join(''); };
   $('#naCli').onchange=preencher; preencher();
+  const visEmail=()=>$('#wNaEmail').style.display=$('#naCod').checked?'':'none'; $('#naCod').onchange=visEmail; visEmail();
   $('#naOk').onclick=async()=>{
     const err=m=>{ $('#naErr').textContent=m; };
     const cli=byId(S.clientes,$('#naCli').value), tit=$('#naTit').value.trim(), nome=$('#naNome').value.trim();
     if(!cli) return err('Escolha o cliente.'); if(!tit) return err('Dê um título ao documento.'); if(nome.split(/\s+/).length<2) return err('Informe o nome completo de quem assina.');
     const cpf=soDig($('#naCpf').value); if(cpf && cpf.length!==11 && cpf.length!==14) return err('CPF inválido.');
+    const exCod=$('#naCod').checked, email=$('#naEmail').value.trim().toLowerCase();
+    if(exCod && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Informe o e-mail que vai receber o código (ou desmarque a opção do código).');
     let blob=pre.blob; if(!blob){ const fs=[...($('#naArq').files||[])]; if(!fs.length) return err('Escolha o PDF.'); try{ blob=await juntarPdfs(fs); }catch(e){ return err('Não consegui ler o PDF: '+(e.message||e)); } }
     const buf=await blob.arrayBuffer(); if(!/^%PDF/.test(new TextDecoder().decode(buf.slice(0,5)))) return err('O arquivo não é um PDF.');
     const id=uuid(), path=`${S.donoId}/${id}/original.pdf`, hash=await sha256Hex(buf);
@@ -132,10 +137,10 @@ window.novaAssinatura = (pre={}) => {
     const dias=Math.min(90,Math.max(1,Number($('#naDias').value)||15));
     const row={id,cliente_id:cli.id,processo_id:$('#naProc').value||null,titulo:tit,token:tokenAleatorio(),codigo:codigoCurto(),arquivo_original:path,hash_original:hash,ancora:cli.nome,
       signatario_nome:nome,signatario_cpf:cpf||null,signatario_nasc:$('#naNasc').value||null,signatario_contato:$('#naCont').value.trim()||null,expira_em:new Date(Date.now()+dias*864e5).toISOString(),
-      exige_selfie:$('#naSelfie').checked, exige_doc:$('#naDoc').checked,
+      exige_selfie:$('#naSelfie').checked, exige_doc:$('#naDoc').checked, exige_codigo:exCod, signatario_email:exCod?email:null,
       eventos:[{t:new Date().toISOString(),e:'criado',por:S.user.email}]};
-    lsSet('fbb_ass_selfie',$('#naSelfie').checked?'1':'0'); lsSet('fbb_ass_doc',$('#naDoc').checked?'1':'0');
-    const ins=await sb.from('assinaturas').insert(row).select('id,created_at,cliente_id,processo_id,titulo,token,codigo,status,expira_em,signatario_nome,signatario_contato,assinado_em,arquivo_original,arquivo_assinado,hash_assinado,eventos,evidencias,exige_selfie,exige_doc');
+    lsSet('fbb_ass_selfie',$('#naSelfie').checked?'1':'0'); lsSet('fbb_ass_doc',$('#naDoc').checked?'1':'0'); lsSet('fbb_ass_cod',exCod?'1':'0');
+    const ins=await sb.from('assinaturas').insert(row).select('id,created_at,cliente_id,processo_id,titulo,token,codigo,status,expira_em,signatario_nome,signatario_contato,assinado_em,arquivo_original,arquivo_assinado,hash_assinado,eventos,evidencias,exige_selfie,exige_doc,exige_codigo,signatario_email');
     if(ins.error){ await sb.storage.from('assinaturas').remove([path]); return err('Falha ao criar: '+ins.error.message); }
     S.assinaturas=[ins.data[0]].concat(S.assinaturas||[]);
     if(S.view==='p_assinaturas') render();
