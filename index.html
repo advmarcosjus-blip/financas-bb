@@ -470,7 +470,8 @@ async function carregar(){
 /* despesa/receita fixa mensal sem prazo: mantém lançamentos gerados até 12 meses à frente */
 const REC_HORIZ=12;
 const renovar = l => l.tipo==='despesa' && !l.recorrente && l.total_parcelas>1 && l.parcela===l.total_parcelas && /assinatura/i.test(byId(S.categorias,l.categoria_id)?.nome||'');
-const sufParc = l => (renovar(l)?` <span class="pill" style="font-size:11px;padding:1px 7px;background:#fde2e2;color:#b42318;font-weight:700" title="Última parcela da assinatura">RENOVAR</span>`:'') + (l.recorrente ? ` <span class="pill" style="font-size:11px;padding:1px 7px" title="Fixo mensal sem prazo, até cancelar">↻ mensal</span>` : l.total_parcelas>1 ? ` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>` : '');
+const pilPrev = l => l.previsto && !l.pago ? ` <a class="pill ${l.data<=hoje()?'late':''}" style="font-size:11px;padding:1px 7px;cursor:pointer;text-decoration:none" title="Cobrança fixa no cartão ainda não confirmada: não ocupa o limite. Clique para confirmar." onclick="event.stopPropagation();confirmarCobranca('${l.id}')">${l.data<=hoje()?'⚠ confirmar cobrança':'previsto · confirmar'}</a>` : '';
+const sufParc = l => pilPrev(l) + (renovar(l)?` <span class="pill" style="font-size:11px;padding:1px 7px;background:#fde2e2;color:#b42318;font-weight:700" title="Última parcela da assinatura">RENOVAR</span>`:'') + (l.recorrente ? ` <span class="pill" style="font-size:11px;padding:1px 7px" title="Fixo mensal sem prazo, até cancelar">↻ mensal</span>` : l.total_parcelas>1 ? ` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>` : '');
 async function estenderRecorrentes(){
   const grupos={}; S.lanc.filter(l=>l.recorrente&&l.grupo_id).forEach(l=>(grupos[l.grupo_id]=grupos[l.grupo_id]||[]).push(l));
   const lim=addMeses(hoje(),REC_HORIZ), rows=[];
@@ -479,7 +480,7 @@ async function estenderRecorrentes(){
     const c=byId(S.contas,ult.conta_id), cart=c?.tipo==='cartao' && ult.tipo!=='transferencia';
     for(let k=(ult.parcela||1)+1;;k++){
       const off=k-(pri.parcela||1), d=addMeses(pri.data,off); if(d>lim) break;
-      const r={data:d,parcela:k,total_parcelas:null,pago:false,data_pagamento:null,recorrente:true,
+      const r={data:d,parcela:k,total_parcelas:null,pago:false,data_pagamento:null,recorrente:true,previsto:cart&&d>hoje(),
         vencimento: cart ? vencFatura(c,mesFatura(c,d)) : addMeses(pri.vencimento||pri.data,off)};
       ['escopo','tipo','descricao','valor','conta_id','conta_destino_id','categoria_id','cliente_id','processo_id','natureza_honorario','reembolsavel','favorecido_id','obs','grupo_id'].forEach(x=>{ if(x in ult) r[x]=ult[x]; });
       rows.push(r);
@@ -504,6 +505,34 @@ window.encerrarRecorrencia = id => {
     fecharModal(); toast('Lançamento fixo encerrado.'); render();
   };
 };
+/* confirma uma cobrança fixa prevista no cartão: passa a contar no limite */
+window.confirmarCobranca = id => {
+  const l=byId(S.lanc,id); if(!l) return; const c=byId(S.contas,l.conta_id);
+  abrirModal(`<h3>Confirmar cobrança no cartão</h3><p><b>${esc(l.descricao)}</b> · ${esc(c?.nome||'')}</p>
+  <div class="fgrid"><label class="f"><span>Valor cobrado</span><input id="ccV" type="number" step="0.01" value="${Number(l.valor).toFixed(2)}"></label>
+  <label class="f"><span>Data da cobrança</span><input id="ccD" type="date" value="${l.data<=hoje()?l.data:hoje()}"></label></div>
+  <label class="chk hidden" id="ccW"><input type="checkbox" id="ccAll" checked> Usar o novo valor também nos próximos meses</label>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="ccOk">Confirmar</button></div>`);
+  $('#ccV').oninput=()=>$('#ccW').classList.toggle('hidden', !l.grupo_id || Math.abs(Number($('#ccV').value)-Number(l.valor))<0.005);
+  $('#ccOk').onclick=async()=>{
+    const v=Number($('#ccV').value), d=$('#ccD').value; if(!(v>0)||!d){ toast('Informe valor e data.'); return; }
+    const upd={previsto:false,valor:v,data:d}; if(c?.tipo==='cartao') upd.vencimento=vencFatura(c,mesFatura(c,d));
+    await q(sb.from('lancamentos').update(upd).eq('id',l.id)); Object.assign(l,upd);
+    if(l.grupo_id && $('#ccAll').checked && !$('#ccW').classList.contains('hidden')){
+      const seg=S.lanc.filter(x=>x.grupo_id===l.grupo_id && x.parcela>l.parcela && !x.pago);
+      if(seg.length){ await q(sb.from('lancamentos').update({valor:v}).in('id',seg.map(x=>x.id))); seg.forEach(x=>x.valor=v); }
+    }
+    await sincReembolso(l); fecharModal(); toast('Cobrança confirmada.'); render();
+  };
+};
+window.confirmarCobrancasVencidas = ids => confirmar(`Confirmar ${ids.length} cobrança(s) pelos valores previstos?`, async()=>{
+  await q(sb.from('lancamentos').update({previsto:false}).in('id',ids)); S.lanc.filter(x=>ids.includes(x.id)).forEach(x=>x.previsto=false); fecharModal(); toast('Cobranças confirmadas.'); render();
+}, 'Confirmar', 'pri');
+function avisoPrevistos(){
+  const P=S.lanc.filter(l=>l.previsto && !l.pago && l.data<=hoje() && l.escopo===S.escopo).sort((a,b)=>a.data.localeCompare(b.data)); if(!P.length) return '';
+  return `<div class="card no-print" style="border-color:#f3c98b;background:#fff8ec;margin-bottom:14px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>⚠ ${P.length} cobrança(s) fixa(s) no cartão aguardando confirmação</b><span class="grow"></span><button class="btn sm pri" onclick="confirmarCobrancasVencidas(${esc(JSON.stringify(P.map(x=>x.id)))})">Confirmar todas pelo valor previsto</button></div>
+  ${P.map(l=>`<div class="list-item"><span class="grow">${esc(l.descricao)} <span class="muted">· ${esc(byId(S.contas,l.conta_id)?.nome||'')} · ${fdata(l.data)}</span></span><b>${brl(l.valor)}</b><button class="btn sm" onclick="confirmarCobranca('${l.id}')">Confirmar / ajustar</button></div>`).join('')}</div>`;
+}
 async function carregarLanc(){
   let out=[], from=0;
   while(true){
@@ -544,6 +573,8 @@ function saldoConta(c){
   // no cartão, o saldo inicial é o limite já usado (vale digitado positivo ou negativo)
   let s = c.tipo==='cartao' ? -Math.abs(Number(c.saldo_inicial)||0) : (Number(c.saldo_inicial)||0);
   for(const l of S.lanc){
+    // cobrança fixa ainda prevista (não confirmada) não ocupa limite
+    if(l.previsto && !l.pago) continue;
     // compra no cartão entra no limite usado na hora, mesmo antes de a fatura ser paga
     if(!l.pago && !(l.tipo!=='transferencia' && l.conta_id===c.id && c.tipo==='cartao')) continue;
     const v = Number(l.valor);
@@ -558,6 +589,7 @@ const limiteDisp = c => c.limite ? Number(c.limite) - limiteUsado(c) : null;
 const linhaCartao = c => `<span class="muted" style="font-size:12.5px">usado ${brl(limiteUsado(c))}</span> · <b class="${limiteDisp(c)!=null&&limiteDisp(c)<0?'neg':''}">${limiteDisp(c)!=null?brl(limiteDisp(c))+' disponível':'sem limite cadastrado'}</b>`;
 function statusL(l){
   if(l.pago) return {cls:'ok', t: l.tipo==='receita'?'Recebido':'Pago'};
+  if(l.previsto && ehCompraCartao(l)) return l.data<=hoje() ? {cls:'late', t:'Confirmar cobrança'} : {cls:'wait', t:'Previsto'};
   if(ehCompraCartao(l)) return (l.vencimento||l.data)<hoje() ? {cls:'late', t:'Fatura vencida'} : {cls:'wait', t:'Na fatura'};
   const v = l.vencimento || l.data;
   if(v < hoje()) return {cls:'late', t:'Vencido'};
@@ -634,7 +666,7 @@ function painelRender(nome){
   const cfg = lerPref('painel_'+nome) || PAINEL_PADRAO[nome];
   const itens = cfg.filter(c=>c.on!==false).map(c=>({c, w: c.custom ? CUSTOM[g].widget(c) : W[c.id]})).filter(x=>x.w && (!x.w.ok || x.w.ok()));
   const span = t => t==='card' ? 'grid-column:span 2' : t==='full' ? 'grid-column:1/-1' : '';
-  $('#view').innerHTML = `<div class="row no-print" style="margin-bottom:10px"><span class="grow"></span><button class="btn sm" onclick="personalizarPainel('${nome}')">⚙ Personalizar painel</button></div>
+  $('#view').innerHTML = `${S.area==='fin'?avisoPrevistos():''}<div class="row no-print" style="margin-bottom:10px"><span class="grow"></span><button class="btn sm" onclick="personalizarPainel('${nome}')">⚙ Personalizar painel</button></div>
   <div class="grid g4" id="painelGrid">${itens.map((x,i)=>{ const tam=x.c.tam||x.w.tam, clic=x.w.ir&&tam==='kpi'; return `<div class="card ${tam==='kpi'?'kpi':''}" id="pw${i}" style="${span(tam)};${clic?'cursor:pointer':''}" ${clic?`onclick="if(!event.target.closest('button,a,input'))painelIr('${nome}',${i})"`:''}>${x.w.f(x.c)}</div>`; }).join('') || '<div class="card empty" style="grid-column:1/-1">Painel vazio. Clique em "Personalizar painel" para escolher o que aparece.</div>'}</div>`;
   window._painelItens = itens;
   itens.forEach((x,i)=>{ if(x.w.depois) x.w.depois(x.c, $('#pw'+i)); });
@@ -890,7 +922,7 @@ VIEWS.cartoes = () => {
   if(!cartoes.length){ $('#view').innerHTML='<div class="card empty">Nenhum cartão cadastrado. Cadastre em "Contas e categorias", com tipo "Cartão de crédito".</div>'; return; }
   const abas=`<div class="seg no-print" style="margin-bottom:14px">${[['fatura','Fatura do mês'],['relatorio','Relatório do cartão']].map(([k,t])=>`<button class="${CART_ABA===k?'on':''}" onclick="CART_ABA='${k}';render()">${t}</button>`).join('')}</div>`;
   if(CART_ABA==='relatorio'){ $('#view').innerHTML = abas + relCartao(cartoes); ligarRelCartao(); return; }
-  $('#view').innerHTML = abas + cartoes.map(c=>{
+  $('#view').innerHTML = abas + avisoPrevistos() + cartoes.map(c=>{
     const compras = S.lanc.filter(l=>l.conta_id===c.id && l.tipo==='despesa' && mesFatura(c,l.data)===S.mes).sort((a,b)=>a.data.localeCompare(b.data));
     const estornos = S.lanc.filter(l=>l.conta_id===c.id && l.tipo==='receita' && mesFatura(c,l.data)===S.mes);
     const total = compras.reduce((s,l)=>s+Number(l.valor),0) - estornos.reduce((s,l)=>s+Number(l.valor),0);
@@ -991,7 +1023,7 @@ function faturaQuitada(c, mes){
 async function quitarFatura(c, mes, dataPg){
   if(!faturaQuitada(c,mes)) return 0;
   const abertos=itensFatura(c,mes).filter(l=>!l.pago); if(!abertos.length) return 0;
-  const upd={pago:true,data_pagamento:dataPg};
+  const upd={pago:true,data_pagamento:dataPg,previsto:false};
   await q(sb.from('lancamentos').update(upd).in('id',abertos.map(l=>l.id))); abertos.forEach(l=>Object.assign(l,upd));
   return abertos.length;
 }
@@ -1594,6 +1626,7 @@ window.formLanc = (id, pre={}) => {
     <div class="s2 muted hidden" id="lResumo" style="margin:-4px 0 10px;font-size:13px"></div>`:''}
     <label class="f s2"><span>Observações</span><textarea id="lObs" rows="2">${esc(l.obs&&!l.obs.startsWith('fatura:')?l.obs:'')}</textarea></label>
   </div>
+  ${ed&&ed.previsto&&!ed.pago?`<label class="chk"><input type="checkbox" id="lPrev" checked> Previsto: cobrança ainda não ocorreu no cartão (não ocupa o limite). Desmarque para confirmar.</label>`:''}
   ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<div class="fgrid" style="margin-top:-4px"><label class="f"><span>Nº de parcelas</span><input id="lNEd" type="number" min="1" max="120" value="${ed.total_parcelas||1}"></label><div class="muted" style="align-self:end;font-size:12.5px;padding-bottom:12px">${ed.grupo_id?`Esta é a parcela ${ed.parcela}. Aumentar cria novas parcelas no fim; diminuir apaga as últimas em aberto.`:'Aumente para transformar este lançamento em parcelado (o valor acima é o de cada parcela).'}</div></div>`:''}
   ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, favorecido, categoria e conta ${ed.recorrente?'aos próximos meses (lançamento fixo sem prazo)':`às parcelas seguintes (${ed.parcela}/${ed.total_parcelas})`}</label>`:''}
   <div class="err" id="lErr2"></div>
@@ -1663,6 +1696,7 @@ window.formLanc = (id, pre={}) => {
     }
     if(ed){
       if(ed.obs&&ed.obs.startsWith('fatura:')) base.obs=ed.obs;
+      if($('#lPrev')) base.previsto=$('#lPrev').checked;
       await q(sb.from('lancamentos').update(base).eq('id',ed.id)); Object.assign(ed,base);
       await sincReembolso(ed);
       if(ed.grupo_id && $('#lGrupo')?.checked){
@@ -1684,7 +1718,7 @@ window.formLanc = (id, pre={}) => {
         if(semFim && i>0 && d>addMeses(hoje(),REC_HORIZ)) break;
         const r={...base, valor:v, data:d, grupo_id:grupo, parcela:n>1?i+1:null, total_parcelas:n>1&&!semFim?n:null};
         if(semFim) r.recorrente=true;
-        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; }
+        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; if(rep==='fixo' && d>hoje()) r.previsto=true; }
         else if(tipo!=='transferencia'){ r.vencimento=addMeses(venc,i); if(i>0){ r.pago=false; r.data_pagamento=null; } }
         rows.push(r);
       }
