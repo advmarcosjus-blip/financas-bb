@@ -126,7 +126,7 @@ label.f{display:block;margin-bottom:10px}
 label.f>span{display:block;font-size:12.5px;color:var(--ink2);margin-bottom:4px}
 label.f input,label.f select,label.f textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:#fff}
 label.f input:focus,label.f select:focus,label.f textarea:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
-.chk{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.chk{display:flex;gap:8px;align-items:center;margin-bottom:10px;width:fit-content;max-width:100%;justify-self:start;align-self:start;cursor:pointer}
 .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .fgrid .s2{grid-column:span 2}
 
@@ -596,17 +596,23 @@ function statusL(l){
   return {cls:'wait', t: l.tipo==='receita'?'A receber':'A pagar'};
 }
 /* fatura do cartão: mês (YYYY-MM) a que pertence uma compra */
-function mesFatura(cartao, dataIso){
+/* fatura do cartão: identificada pelo mês do VENCIMENTO (como os bancos chamam: "fatura de janeiro" vence em janeiro).
+   Compra feita no dia do fechamento ou depois entra na fatura seguinte. */
+function mesFechamento(cartao, dataIso){
   const dia = Number(dataIso.slice(8,10));
   const fech = cartao.dia_fechamento || 31;
-  return dia > fech ? ym(addMeses(dataIso.slice(0,8)+'01',1)) : ym(dataIso);
+  return dia >= fech && cartao.dia_fechamento ? ym(addMeses(dataIso.slice(0,8)+'01',1)) : ym(dataIso);
+}
+function mesFatura(cartao, dataIso){
+  const mf = mesFechamento(cartao, dataIso);
+  const dv = cartao.dia_vencimento || 10;
+  // se o vencimento cai antes (ou no dia) do fechamento, a fatura vence no mês seguinte ao fechamento
+  return (cartao.dia_fechamento && dv <= cartao.dia_fechamento) ? ym(addMeses(mf+'-01',1)) : mf;
 }
 function vencFatura(cartao, mesF){
   const dv = cartao.dia_vencimento || 10;
-  // se vencimento <= fechamento, a fatura vence no mês seguinte ao fechamento
-  const base = (cartao.dia_fechamento && dv <= cartao.dia_fechamento) ? addMeses(mesF+'-01',1) : mesF+'-01';
-  const [y,m] = base.split('-').map(Number); const ult = new Date(y,m,0).getDate();
-  return base.slice(0,8)+String(Math.min(dv,ult)).padStart(2,'0');
+  const [y,m] = mesF.split('-').map(Number); const ult = new Date(y,m,0).getDate();
+  return mesF+'-'+String(Math.min(dv,ult)).padStart(2,'0');
 }
 
 /* ================= RENDER ================= */
