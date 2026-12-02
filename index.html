@@ -925,7 +925,10 @@ VIEWS.cartoes = () => {
   $('#view').innerHTML = abas + avisoPrevistos() + cartoes.map(c=>{
     const compras = S.lanc.filter(l=>l.conta_id===c.id && l.tipo==='despesa' && mesFatura(c,l.data)===S.mes).sort((a,b)=>a.data.localeCompare(b.data));
     const estornos = S.lanc.filter(l=>l.conta_id===c.id && l.tipo==='receita' && mesFatura(c,l.data)===S.mes);
-    const total = compras.reduce((s,l)=>s+Number(l.valor),0) - estornos.reduce((s,l)=>s+Number(l.valor),0);
+    // cobranças fixas ainda não confirmadas ficam separadas e fora do total da fatura
+    const prevs = compras.filter(l=>l.previsto && !l.pago), conf = compras.filter(l=>!(l.previsto && !l.pago));
+    const totPrev = prevs.reduce((s,l)=>s+Number(l.valor),0);
+    const total = conf.reduce((s,l)=>s+Number(l.valor),0) - estornos.reduce((s,l)=>s+Number(l.valor),0);
     const pagamentos = S.lanc.filter(l=>l.tipo==='transferencia' && l.conta_destino_id===c.id && l.obs===('fatura:'+S.mes));
     const pago = pagamentos.reduce((s,l)=>s+Number(l.valor),0);
     const usado = -saldoConta(c);
@@ -935,11 +938,15 @@ VIEWS.cartoes = () => {
         <span class="muted">Fecha dia ${c.dia_fechamento||'?'} · vence ${fdata(venc)}</span>
         ${pago>=total-0.005&&total>0?'<span class="pill ok">Fatura paga</span>':total>0?`<button class="btn sm pri" onclick="pagarFatura('${c.id}',${total-pago})">Pagar fatura</button>`:''}</div>
       <div class="grid g3" style="margin-bottom:10px">
-        <div class="kpi"><div class="lbl">Fatura de ${MESES[+S.mes.slice(5)-1]}</div><div class="val">${brl(total)}</div>${pago?`<div class="sub">${brl(pago)} pago</div>`:''}</div>
+        <div class="kpi"><div class="lbl">Fatura de ${MESES[+S.mes.slice(5)-1]}</div><div class="val">${brl(total)}</div>${pago?`<div class="sub">${brl(pago)} pago</div>`:''}${totPrev?`<div class="sub" style="color:#9a6700">+ ${brl(totPrev)} previsto, não confirmado (${brl(total+totPrev)} com previstos)</div>`:''}</div>
         <div class="kpi"><div class="lbl">Limite usado</div><div class="val">${brl(usado)}</div></div>
         <div class="kpi"><div class="lbl">Limite disponível</div><div class="val">${c.limite?brl(c.limite-usado):'—'}</div></div>
       </div>
-      ${compras.length?`<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr></thead><tbody>${compras.map(l=>`<tr><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(l.valor)}</td><td class="num"><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">Sem compras nesta fatura.</div>'}
+      ${compras.length?`<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr></thead><tbody>${conf.map(l=>`<tr><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(l.valor)}</td><td class="num"><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`).join('')}
+        ${conf.length?`<tr><td colspan="3"><b>Total confirmado</b></td><td class="num"><b>${brl(conf.reduce((s,l)=>s+Number(l.valor),0))}</b></td><td></td></tr>`:''}
+        ${prevs.length?`<tr><td colspan="5" style="background:#fff8ec;color:#9a6700;font-weight:600;font-size:12.5px">Previstos, ainda não confirmados (fora do total da fatura e do limite)</td></tr>
+        ${prevs.map(l=>`<tr style="color:#8a8f98"><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(l.valor)}</td><td class="num"><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`).join('')}
+        <tr style="color:#9a6700"><td colspan="3"><b>Total previsto</b></td><td class="num"><b>${brl(totPrev)}</b></td><td></td></tr>`:''}</tbody></table>`:'<div class="empty">Sem compras nesta fatura.</div>'}
     </div>`;
   }).join('');
 };
@@ -951,6 +958,8 @@ function comprasCartao(cartoes){
   if(CRF.cat) L=L.filter(l=>(l.categoria_id||'∅')===CRF.cat);
   if(CRF.cde) L=L.filter(l=>l.data>=CRF.cde); if(CRF.cate) L=L.filter(l=>l.data<=CRF.cate);
   if(CRF.fav) L=L.filter(l=>(l.favorecido_id||'∅')===CRF.fav);
+  const ehPrev=l=>l.previsto&&!l.pago;
+  if(CRF.sit==='prev') L=L.filter(ehPrev); else L=L.filter(l=>!ehPrev(l));
   if(CRF.sit==='aberta') L=L.filter(l=>!l.pago); else if(CRF.sit==='paga') L=L.filter(l=>l.pago);
   if(CRF.parc==='sim') L=L.filter(l=>l.total_parcelas>1); else if(CRF.parc==='nao') L=L.filter(l=>!(l.total_parcelas>1));
   if(CRF.tipo==='compras') L=L.filter(l=>l.tipo==='despesa'); else if(CRF.tipo==='estornos') L=L.filter(l=>l.tipo==='receita');
@@ -976,7 +985,7 @@ function relCartao(cartoes){
       <span class="muted">Faturas de</span><input type="month" value="${CRF.de}" onchange="CRF.de=this.value;render()"><span class="muted">até</span><input type="month" value="${CRF.ate}" onchange="CRF.ate=this.value;render()"></div>
     <div class="filters" style="margin:0">${lab('Data da compra')}<input type="date" value="${CRF.cde}" onchange="CRF.cde=this.value;render()"><span class="muted">até</span><input type="date" value="${CRF.cate}" onchange="CRF.cate=this.value;render()"></div>
     <div class="filters" style="margin:0">${lab('Classificação')}${sel('cat',[['','Todas as categorias'],...cats.map(c=>[c.id,c.nome]),['∅','Sem categoria']])}${sel('fav',[['','Todos os estabelecimentos'],...favs,['∅','Sem estabelecimento']])}${sel('tipo',[['','Compras e estornos'],['compras','Só compras'],['estornos','Só estornos']])}</div>
-    <div class="filters" style="margin:0">${lab('Situação e valor')}${sel('sit',[['','Fatura aberta ou paga'],['aberta','Só faturas em aberto'],['paga','Só faturas pagas']])}${sel('parc',[['','Parceladas e à vista'],['sim','Só parceladas'],['nao','Só à vista']])}
+    <div class="filters" style="margin:0">${lab('Situação e valor')}${sel('sit',[['','Fatura aberta ou paga'],['aberta','Só faturas em aberto'],['paga','Só faturas pagas'],['prev','Só previstos (não confirmados)']])}${sel('parc',[['','Parceladas e à vista'],['sim','Só parceladas'],['nao','Só à vista']])}
       <span class="muted">Valor de</span><input type="number" step="0.01" placeholder="mín." value="${CRF.vmin}" onchange="CRF.vmin=this.value;render()" style="width:110px"><span class="muted">a</span><input type="number" step="0.01" placeholder="máx." value="${CRF.vmax}" onchange="CRF.vmax=this.value;render()" style="width:110px">
       <span class="grow"></span>${ativos?`<button class="btn sm" onclick="Object.assign(CRF,CRF0(),{agr:CRF.agr});render()">Limpar filtros</button>`:''}</div></div>`;
   return `<div class="filters no-print"><input id="crB" placeholder="Buscar descrição, estabelecimento..." value="${esc(CRF.busca)}" style="min-width:240px">
@@ -1014,7 +1023,7 @@ window.exportarCartao = modo => {
     filtrosTxt:ftxt, lsKey:'fbb_cart_cols', padrao:'fat,data,desc,cat,valor', titulo:'Relatório do cartão de crédito', arquivo:'Cartao', largas:['obs']});
 };
 /* quando o total pago cobre a fatura, as compras dela passam a "Pago" */
-function itensFatura(c, mes){ return S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && mesFatura(c,l.data)===mes); }
+function itensFatura(c, mes){ return S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && mesFatura(c,l.data)===mes && !(l.previsto && !l.pago)); }
 function faturaQuitada(c, mes){
   const it=itensFatura(c,mes); const total=it.reduce((s,l)=>s+(l.tipo==='despesa'?1:-1)*Number(l.valor),0);
   const pago=S.lanc.filter(l=>l.tipo==='transferencia' && l.conta_destino_id===c.id && l.obs===('fatura:'+mes)).reduce((s,l)=>s+Number(l.valor),0);
