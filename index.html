@@ -1598,8 +1598,8 @@ function tentarFechar(){
 $('#modal').addEventListener('mousedown', e => { if(e.target.id==='modal') tentarFechar(); });
 document.addEventListener('keydown', e => { if(e.key==='Escape' && !$('#modal').classList.contains('hidden')) tentarFechar(); });
 document.addEventListener('keydown', e => { if(e.key==='Escape') fecharModal(); });
-function confirmar(msg, fn){
-  abrirModal(`<h3>Confirmar</h3><p>${esc(msg)}</p><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn danger" id="cfOk">Excluir</button></div>`);
+function confirmar(msg, fn, rot='Excluir', cls='danger'){
+  abrirModal(`<h3>Confirmar</h3><p>${esc(msg)}</p><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn ${cls}" id="cfOk">${esc(rot)}</button></div>`);
   $('#cfOk').onclick = async () => { await fn(); fecharModal(); };
 }
 
@@ -1607,6 +1607,6 @@ function confirmar(msg, fn){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=40"></script>
+<script src="processos.js?v=41"></script>
 </body>
 </html>
