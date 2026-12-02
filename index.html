@@ -1711,12 +1711,14 @@ window.formLanc = (id, pre={}) => {
     <label class="f s2"><span>Observações</span><textarea id="lObs" rows="2">${esc(l.obs&&!l.obs.startsWith('fatura:')?l.obs:'')}</textarea></label>
   </div>
   ${ed&&ed.previsto&&!ed.pago?`<label class="chk"><input type="checkbox" id="lPrev" checked> Previsto: cobrança ainda não ocorreu no cartão (não ocupa o limite). Desmarque para confirmar.</label>`:''}
-  ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<div class="fgrid" style="margin-top:-4px"><label class="f"><span>Nº de parcelas</span><input id="lNEd" type="number" min="1" max="120" value="${ed.total_parcelas||1}"></label><div class="muted" style="align-self:end;font-size:12.5px;padding-bottom:12px">${ed.grupo_id?`Esta é a parcela ${ed.parcela}. Aumentar cria novas parcelas no fim; diminuir apaga as últimas em aberto.`:'Aumente para transformar este lançamento em parcelado (o valor acima é o de cada parcela).'}</div></div>`:''}
+  ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<label class="chk"><input type="checkbox" id="lTornaFixo"> Tornar fixo mensal sem prazo a partir daqui (repete todo mês até eu encerrar)</label>`:''}
+  ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<div class="fgrid" id="wNEd" style="margin-top:-4px"><label class="f"><span>Nº de parcelas</span><input id="lNEd" type="number" min="1" max="120" value="${ed.total_parcelas||1}"></label><div class="muted" style="align-self:end;font-size:12.5px;padding-bottom:12px">${ed.grupo_id?`Esta é a parcela ${ed.parcela}. Aumentar cria novas parcelas no fim; diminuir apaga as últimas em aberto.`:'Aumente para transformar este lançamento em parcelado (o valor acima é o de cada parcela).'}</div></div>`:''}
   ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, favorecido, categoria e conta ${ed.recorrente?'aos próximos meses (lançamento fixo sem prazo)':`às parcelas seguintes (${ed.parcela}/${ed.total_parcelas})`}</label>`:''}
   <div class="err" id="lErr2"></div>
   <div class="modal-actions">${ed?'<button class="btn danger" id="lDel">Excluir</button>':''}${ed&&ed.recorrente?`<button class="btn" onclick="encerrarRecorrencia('${ed.id}')" title="Para de repetir depois deste mês">⏹ Encerrar fixo</button>`:''}${ed?'<span style="margin-right:auto"></span>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="lOk">Salvar</button></div>`);
 
   let tipo=l.tipo;
+  if($('#lTornaFixo')) $('#lTornaFixo').onchange=()=>{ $('#wNEd')?.classList.toggle('hidden',$('#lTornaFixo').checked); };
   const ajustar = () => {
     const tr=tipo==='transferencia'; $('#modalBox').dataset.tipo=tipo;
     $('#wDestino').classList.toggle('hidden',!tr); $('#wCat').classList.toggle('hidden',tr); $('#wVenc').classList.toggle('hidden',tr); $('#wPago').classList.toggle('hidden',tr);
@@ -1788,7 +1790,8 @@ window.formLanc = (id, pre={}) => {
         const upd={descricao:desc,valor,categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario};
         if(seguintes.length){ await q(sb.from('lancamentos').update(upd).in('id',seguintes.map(x=>x.id))); seguintes.forEach(x=>Object.assign(x,upd)); }
       }
-      if(nNovo!=null && nNovo!==nAtual) await mudarParcelas(ed, nNovo);
+      if($('#lTornaFixo')?.checked) await tornarFixo(ed);
+      else if(nNovo!=null && nNovo!==nAtual) await mudarParcelas(ed, nNovo);
     } else {
       const rep=$('#lRep').value, semFim=rep==='fixo'&&$('#lSemFim').checked;
       const n=semFim ? 120 : rep?Math.max(2,Math.min(120,Number($('#lN').value)||2)):1;
@@ -1822,6 +1825,19 @@ window.formLanc = (id, pre={}) => {
   };
 };
 /* altera a quantidade de parcelas de um lançamento (ou transforma um avulso em parcelado) */
+/* transforma um lançamento avulso ou parcelado em fixo mensal sem prazo, a partir dele */
+async function tornarFixo(ed){
+  if(!ed.grupo_id){ const g=uuid(); await q(sb.from('lancamentos').update({grupo_id:g,parcela:1}).eq('id',ed.id)); Object.assign(ed,{grupo_id:g,parcela:1}); }
+  const G=S.lanc.filter(x=>x.grupo_id===ed.grupo_id);
+  // parcelas seguintes em aberto saem; o fixo recria os meses seguintes com os dados deste lançamento
+  const del=G.filter(x=>x.parcela>ed.parcela && !x.pago).map(x=>x.id), dep=S.lanc.filter(x=>x.reembolso_de && del.includes(x.reembolso_de) && !x.pago).map(x=>x.id), todos=del.concat(dep);
+  if(todos.length){ await q(sb.from('lancamentos').delete().in('id',todos)); S.lanc=S.lanc.filter(x=>!todos.includes(x.id)); }
+  await q(sb.from('lancamentos').update({recorrente:true,total_parcelas:null}).eq('grupo_id',ed.grupo_id));
+  S.lanc.filter(x=>x.grupo_id===ed.grupo_id).forEach(x=>{ x.recorrente=true; x.total_parcelas=null; });
+  // pagas depois deste (se houver) ficam; o fixo continua a partir da última
+  await estenderRecorrentes();
+  toast('Agora é fixo mensal, até você encerrar.');
+}
 async function mudarParcelas(ed, n){
   if(!ed.grupo_id){ const g=uuid(); await q(sb.from('lancamentos').update({grupo_id:g,parcela:1,total_parcelas:1}).eq('id',ed.id)); Object.assign(ed,{grupo_id:g,parcela:1,total_parcelas:1}); }
   let G=S.lanc.filter(x=>x.grupo_id===ed.grupo_id).sort((a,b)=>(a.parcela||0)-(b.parcela||0));
