@@ -1334,7 +1334,8 @@ window.formEtiqueta = id => {
    PUBLICAÇÕES (DJEN / Comunica PJe) → prazos na agenda
    ===================================================================== */
 const DJEN_API = 'https://comunicaapi.pje.jus.br/api/v1/comunicacao';
-const PUBF = {status:'nova', busca:'', tribunal:'', per:'', dia:'', venc:'', vinc:'', pres:false};
+const PUBF0 = () => ({busca:'', tribunal:'', per:'', de:'', ate:'', venc:'', vde:'', vate:'', vinc:'', pres:false, cli:'', tipo:'', orgao:'', agenda:'', ord:'disp'});
+const PUBF = Object.assign({status:'nova'}, PUBF0());
 const oabsMonitoradas = () => lerPref('oabs_djen') || [{num:'161542', uf:'MG'}];
 // feriados nacionais (fixos + Sexta-feira Santa) e recesso forense de 20/12 a 20/01
 function pascoa(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mes=Math.floor((h+l-7*m+114)/31),dia=((h+l-7*m+114)%31)+1; return new Date(y,mes-1,dia,12); }
@@ -1401,39 +1402,55 @@ window.buscarPublicacoes = async (silencioso=false) => {
   return novos;
 };
 VIEWS.p_publicacoes = () => {
-  const b=PUBF.busca.toLowerCase();
-  let P=S.publicacoes.slice(); if(PUBF.status) P=P.filter(x=>x.status===PUBF.status); if(PUBF.tribunal) P=P.filter(x=>x.tribunal===PUBF.tribunal);
-  if(b) P=P.filter(x=>((x.numero||'')+' '+(x.texto||'')+' '+(x.orgao||'')+' '+nomeCli(byId(S.processos,x.processo_id)?.cliente_id)).toLowerCase().includes(b));
-  { const h=hoje(), ont=addDias(h,-1), ini=inicioSemana(h), d=x=>x.data_disp||'';
-    if(PUBF.per==='hoje') P=P.filter(x=>d(x)===h);
-    else if(PUBF.per==='ontem') P=P.filter(x=>d(x)===ont);
-    else if(PUBF.per==='semana') P=P.filter(x=>d(x)>=ini && d(x)<=h);
-    else if(PUBF.per==='mes') P=P.filter(x=>d(x).slice(0,7)===h.slice(0,7));
-    else if(PUBF.per==='dia' && PUBF.dia) P=P.filter(x=>d(x)===PUBF.dia);
-    const f=x=>x.data_fim||'';
-    if(PUBF.venc==='atras') P=P.filter(x=>f(x) && f(x)<h);
-    else if(PUBF.venc==='hoje') P=P.filter(x=>f(x)===h);
-    else if(PUBF.venc==='7') P=P.filter(x=>f(x)>=h && f(x)<=addDias(h,7));
-    else if(PUBF.venc==='15') P=P.filter(x=>f(x)>=h && f(x)<=addDias(h,15));
-    if(PUBF.vinc==='com') P=P.filter(x=>x.processo_id); else if(PUBF.vinc==='sem') P=P.filter(x=>!x.processo_id);
-    if(PUBF.pres) P=P.filter(x=>x.prazo_presumido); }
-  P.sort((a,c)=>(c.data_disp||'').localeCompare(a.data_disp||''));
-  const tribs=[...new Set(S.publicacoes.map(x=>x.tribunal).filter(Boolean))].sort();
+  const b=PUBF.busca.toLowerCase(), h=hoje(), d=x=>x.data_disp||'', f=x=>x.data_fim||'', cliDe=x=>byId(S.processos,x.processo_id)?.cliente_id||'';
+  let P=S.publicacoes.slice(); if(PUBF.status) P=P.filter(x=>x.status===PUBF.status);
+  if(b) P=P.filter(x=>((x.numero||'')+' '+(x.texto||'')+' '+(x.orgao||'')+' '+nomeCli(cliDe(x))).toLowerCase().includes(b));
+  // data de disponibilização
+  if(PUBF.per==='hoje') P=P.filter(x=>d(x)===h);
+  else if(PUBF.per==='ontem') P=P.filter(x=>d(x)===addDias(h,-1));
+  else if(PUBF.per==='semana') P=P.filter(x=>d(x)>=inicioSemana(h) && d(x)<=h);
+  else if(PUBF.per==='mes') P=P.filter(x=>d(x).slice(0,7)===h.slice(0,7));
+  else if(PUBF.per==='periodo'){ if(PUBF.de) P=P.filter(x=>d(x)>=PUBF.de); if(PUBF.ate) P=P.filter(x=>d(x)<=PUBF.ate); }
+  // vencimento do prazo
+  if(PUBF.venc==='atras') P=P.filter(x=>f(x) && f(x)<h);
+  else if(PUBF.venc==='hoje') P=P.filter(x=>f(x)===h);
+  else if(PUBF.venc==='7') P=P.filter(x=>f(x)>=h && f(x)<=addDias(h,7));
+  else if(PUBF.venc==='15') P=P.filter(x=>f(x)>=h && f(x)<=addDias(h,15));
+  else if(PUBF.venc==='periodo'){ if(PUBF.vde) P=P.filter(x=>f(x)>=PUBF.vde); if(PUBF.vate) P=P.filter(x=>f(x) && f(x)<=PUBF.vate); }
+  if(PUBF.tribunal) P=P.filter(x=>x.tribunal===PUBF.tribunal);
+  if(PUBF.tipo) P=P.filter(x=>(x.tipo_documento||x.tipo_comunicacao||'')===PUBF.tipo);
+  if(PUBF.orgao) P=P.filter(x=>x.orgao===PUBF.orgao);
+  if(PUBF.cli) P=P.filter(x=>cliDe(x)===PUBF.cli);
+  if(PUBF.vinc==='com') P=P.filter(x=>x.processo_id); else if(PUBF.vinc==='sem') P=P.filter(x=>!x.processo_id);
+  if(PUBF.agenda){ const ev=x=>byId(S.eventos,x.evento_id); P=P.filter(x=> PUBF.agenda==='sem' ? !ev(x) : PUBF.agenda==='aberto' ? ev(x)&&!ev(x).concluido : ev(x)&&ev(x).concluido); }
+  if(PUBF.pres) P=P.filter(x=>x.prazo_presumido);
+  if(PUBF.ord==='prazo') P.sort((a,c)=>(f(a)||'9999').localeCompare(f(c)||'9999')); else if(PUBF.ord==='antigas') P.sort((a,c)=>d(a).localeCompare(d(c))); else P.sort((a,c)=>d(c).localeCompare(d(a)));
+  const uniq=k=>[...new Set(S.publicacoes.map(k).filter(Boolean))].sort((a,c)=>a.localeCompare(c));
+  const tribs=uniq(x=>x.tribunal), tipos=uniq(x=>x.tipo_documento||x.tipo_comunicacao), orgaos=uniq(x=>x.orgao);
+  const clis=[...new Set(S.publicacoes.map(cliDe).filter(Boolean))].map(id=>[id,nomeCli(id)]).sort((a,c)=>a[1].localeCompare(c[1]));
   const n={nova:S.publicacoes.filter(x=>x.status==='nova').length};
+  const ativos=['busca','tribunal','per','venc','vinc','pres','cli','tipo','orgao','agenda'].filter(k=>PUBF[k]).length + (PUBF.ord!=='disp'?1:0);
+  const sel=(k,opts,ph,w)=>`<select onchange="PUBF.${k}=this.value;VIEWS.p_publicacoes()" ${w?`style="max-width:${w}px"`:''}><option value="">${ph}</option>${opts.map(o=>{ const [v,t]=Array.isArray(o)?o:[o,o]; return `<option value="${esc(v)}" ${PUBF[k]===v?'selected':''}>${esc(t)}</option>`; }).join('')}</select>`;
+  const lab=t=>`<span class="muted" style="font-size:12.5px;min-width:110px">${t}</span>`;
+  const avancados = `<div class="card no-print" style="margin-bottom:14px;display:grid;gap:10px">
+    <div class="filters" style="margin:0">${lab('Disponibilização')}${sel('per',[['hoje','Hoje'],['ontem','Ontem'],['semana','Nesta semana'],['mes','Neste mês'],['periodo','Período / dia...']],'Qualquer data')}
+      ${PUBF.per==='periodo'?`<input type="date" value="${PUBF.de}" title="De" onchange="PUBF.de=this.value;VIEWS.p_publicacoes()"><span class="muted">até</span><input type="date" value="${PUBF.ate}" title="Até (para um dia só, repita a data)" onchange="PUBF.ate=this.value;VIEWS.p_publicacoes()">`:''}</div>
+    <div class="filters" style="margin:0">${lab('Vencimento do prazo')}${sel('venc',[['atras','Prazo vencido'],['hoje','Vence hoje'],['7','Vence em 7 dias'],['15','Vence em 15 dias'],['periodo','Período...']],'Qualquer vencimento')}
+      ${PUBF.venc==='periodo'?`<input type="date" value="${PUBF.vde}" onchange="PUBF.vde=this.value;VIEWS.p_publicacoes()"><span class="muted">até</span><input type="date" value="${PUBF.vate}" onchange="PUBF.vate=this.value;VIEWS.p_publicacoes()">`:''}</div>
+    <div class="filters" style="margin:0">${lab('Origem')}${sel('tribunal',tribs,'Todos os tribunais')}${sel('orgao',orgaos,'Todos os órgãos / varas',280)}${sel('tipo',tipos,'Todos os tipos de documento',240)}</div>
+    <div class="filters" style="margin:0">${lab('Cliente e processo')}${sel('cli',clis,'Todos os clientes',260)}${sel('vinc',[['com','Vinculadas a processo'],['sem','Sem processo cadastrado']],'Com e sem processo')}${sel('agenda',[['aberto','Prazo em aberto na agenda'],['concluido','Prazo concluído'],['sem','Sem evento na agenda']],'Qualquer situação na agenda')}</div>
+    <div class="filters" style="margin:0">${lab('Outros')}<label class="chk" style="margin:0"><input type="checkbox" ${PUBF.pres?'checked':''} onchange="PUBF.pres=this.checked;VIEWS.p_publicacoes()"> Só prazo presumido</label>
+      <span class="muted" style="font-size:12.5px;margin-left:12px">Ordenar</span><select onchange="PUBF.ord=this.value;VIEWS.p_publicacoes()">${[['disp','Mais recentes primeiro'],['antigas','Mais antigas primeiro'],['prazo','Prazo mais próximo']].map(([v,t])=>`<option value="${v}" ${PUBF.ord===v?'selected':''}>${t}</option>`).join('')}</select>
+      <span class="grow"></span>${ativos?`<button class="btn sm" onclick="Object.assign(PUBF,PUBF0());VIEWS.p_publicacoes()">Limpar filtros</button>`:''}</div>
+  </div>`;
   $('#view').innerHTML = `<div class="filters">
     <div class="seg">${[['nova','Novas ('+n.nova+')'],['tratada','Tratadas'],['ignorada','Ignoradas'],['','Todas']].map(([k,v])=>`<button class="${PUBF.status===k?'on':''}" onclick="PUBF.status='${k}';VIEWS.p_publicacoes()">${v}</button>`).join('')}</div>
     <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
-    ${tribs.length>1?`<select onchange="PUBF.tribunal=this.value;VIEWS.p_publicacoes()"><option value="">Todos os tribunais</option>${tribs.map(t=>`<option ${PUBF.tribunal===t?'selected':''}>${t}</option>`).join('')}</select>`:''}
-    <select onchange="PUBF.per=this.value;VIEWS.p_publicacoes()">${[['','Qualquer data'],['hoje','Disponibilizadas hoje'],['ontem','Ontem'],['semana','Nesta semana'],['mes','Neste mês'],['dia','Dia específico...']].map(([v,t])=>`<option value="${v}" ${PUBF.per===v?'selected':''}>${t}</option>`).join('')}</select>
-    ${PUBF.per==='dia'?`<input type="date" value="${PUBF.dia}" onchange="PUBF.dia=this.value;VIEWS.p_publicacoes()">`:''}
-    <select onchange="PUBF.venc=this.value;VIEWS.p_publicacoes()">${[['','Qualquer vencimento'],['atras','Prazo vencido'],['hoje','Vence hoje'],['7','Vence em 7 dias'],['15','Vence em 15 dias']].map(([v,t])=>`<option value="${v}" ${PUBF.venc===v?'selected':''}>${t}</option>`).join('')}</select>
-    <select onchange="PUBF.vinc=this.value;VIEWS.p_publicacoes()">${[['','Com e sem processo'],['com','Vinculadas a processo'],['sem','Sem processo cadastrado']].map(([v,t])=>`<option value="${v}" ${PUBF.vinc===v?'selected':''}>${t}</option>`).join('')}</select>
-    <label class="chk" style="margin:0"><input type="checkbox" ${PUBF.pres?'checked':''} onchange="PUBF.pres=this.checked;VIEWS.p_publicacoes()"> Só prazo presumido</label>
-    ${PUBF.per||PUBF.venc||PUBF.vinc||PUBF.pres||PUBF.tribunal||PUBF.busca?`<button class="btn sm" onclick="Object.assign(PUBF,{per:'',dia:'',venc:'',vinc:'',pres:false,tribunal:'',busca:''});VIEWS.p_publicacoes()">Limpar filtros</button>`:''}
     <span class="muted" style="font-size:12.5px">${P.length} publicação(ões)</span>
     <span class="grow"></span><span class="muted" style="font-size:12.5px">Última busca: ${isoBr(lerPref('djen_ultima_busca'))||'nunca'} · OAB ${oabsMonitoradas().map(o=>o.num+'/'+o.uf).join(', ')}</span>
     ${ehDono()?`<button class="btn" onclick="formOabs()">OABs</button>`:''}<button class="btn pri" id="pbBuscar">Buscar agora</button></div>
-  ${P.map(cardPub).join('') || `<div class="card empty">${PUBF.status==='nova'?'Nenhuma publicação nova. Clique em "Buscar agora".':'Nada aqui.'}</div>`}`;
+  ${caixaFiltros('pub', avancados, ativos)}
+  ${P.map(cardPub).join('') || `<div class="card empty">${PUBF.status==='nova'&&!ativos?'Nenhuma publicação nova. Clique em "Buscar agora".':'Nenhuma publicação com esses filtros.'}</div>`}`;
   $('#pbBuscar').onclick=async()=>{ $('#pbBuscar').disabled=true; $('#pbBuscar').textContent='Buscando...'; try{ await buscarPublicacoes(false); }finally{ VIEWS.p_publicacoes(); } };
   let t; $('#pbB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ PUBF.busca=$('#pbB').value; VIEWS.p_publicacoes(); const x=$('#pbB'); x.focus(); x.setSelectionRange(x.value.length,x.value.length); },300); };
 };
