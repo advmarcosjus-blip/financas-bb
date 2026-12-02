@@ -540,7 +540,10 @@ function vencFatura(cartao, mesF){
 }
 
 /* ================= RENDER ================= */
+const porNome=(a,b)=>(a.nome||'').localeCompare(b.nome||'','pt-BR',{sensitivity:'base'});
 function render(){
+  // contas e categorias sempre em ordem alfabética
+  S.contas.sort(porNome); S.categorias.sort(porNome);
   if(S.papel==='membro') S.area='proc';
   const proc = S.area==='proc' && window.NAV_PROC;
   document.querySelector('.area-switch').classList.toggle('hidden', S.papel==='membro');
@@ -841,10 +844,14 @@ VIEWS.pendentes = () => {
 };
 
 /* ---------- CARTÕES ---------- */
+let CART_ABA='fatura';
+const CRF = {cartao:'', de:'', ate:'', cat:'', busca:'', agr:'fatura'};
 VIEWS.cartoes = () => {
   const cartoes = contasE().filter(c=>c.tipo==='cartao' && c.ativo);
   if(!cartoes.length){ $('#view').innerHTML='<div class="card empty">Nenhum cartão cadastrado. Cadastre em "Contas e categorias", com tipo "Cartão de crédito".</div>'; return; }
-  $('#view').innerHTML = cartoes.map(c=>{
+  const abas=`<div class="seg no-print" style="margin-bottom:14px">${[['fatura','Fatura do mês'],['relatorio','Relatório do cartão']].map(([k,t])=>`<button class="${CART_ABA===k?'on':''}" onclick="CART_ABA='${k}';render()">${t}</button>`).join('')}</div>`;
+  if(CART_ABA==='relatorio'){ $('#view').innerHTML = abas + relCartao(cartoes); ligarRelCartao(); return; }
+  $('#view').innerHTML = abas + cartoes.map(c=>{
     const compras = S.lanc.filter(l=>l.conta_id===c.id && l.tipo==='despesa' && mesFatura(c,l.data)===S.mes).sort((a,b)=>a.data.localeCompare(b.data));
     const estornos = S.lanc.filter(l=>l.conta_id===c.id && l.tipo==='receita' && mesFatura(c,l.data)===S.mes);
     const total = compras.reduce((s,l)=>s+Number(l.valor),0) - estornos.reduce((s,l)=>s+Number(l.valor),0);
@@ -864,6 +871,61 @@ VIEWS.cartoes = () => {
       ${compras.length?`<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr></thead><tbody>${compras.map(l=>`<tr><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(l.valor)}</td><td class="num"><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">Sem compras nesta fatura.</div>'}
     </div>`;
   }).join('');
+};
+/* ===== Relatório do cartão: compras por fatura, categoria ou mês da compra ===== */
+function comprasCartao(cartoes){
+  const ids=CRF.cartao?[CRF.cartao]:cartoes.map(c=>c.id);
+  let L=S.lanc.filter(l=>ids.includes(l.conta_id) && l.tipo!=='transferencia').map(l=>{ const c=byId(S.contas,l.conta_id); return {...l,_c:c,_fat:mesFatura(c,l.data)}; });
+  if(CRF.de) L=L.filter(l=>l._fat>=CRF.de); if(CRF.ate) L=L.filter(l=>l._fat<=CRF.ate);
+  if(CRF.cat) L=L.filter(l=>(l.categoria_id||'∅')===CRF.cat);
+  if(CRF.busca){ const b=CRF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+nomeFav(l.favorecido_id)+' '+(l.obs||'')).toLowerCase().includes(b)); }
+  return L.sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data));
+}
+const valCart = l => (l.tipo==='receita'?-1:1)*Number(l.valor);
+const nomeFat = m => m ? MESES[+m.slice(5)-1].slice(0,3)+'/'+m.slice(0,4) : '';
+function relCartao(cartoes){
+  if(!CRF.de){ CRF.de=ym(addMeses(S.mes+'-01',-5)); CRF.ate=S.mes; }
+  const L=comprasCartao(cartoes), tot=L.reduce((a,l)=>a+valCart(l),0);
+  const meses=[...new Set(L.map(l=>l._fat))]; const media=meses.length?tot/meses.length:0;
+  const g={}; L.forEach(l=>{ const k=CRF.agr==='categoria'?nomeCat(l.categoria_id):CRF.agr==='cartao'?l._c.nome:CRF.agr==='compra'?nomeFat(ym(l.data)):nomeFat(l._fat); const o=g[k]=g[k]||{k,q:0,v:0,ord:CRF.agr==='fatura'?l._fat:CRF.agr==='compra'?ym(l.data):''}; o.q++; o.v+=valCart(l); });
+  let G=Object.values(g); G.sort((CRF.agr==='fatura'||CRF.agr==='compra')?(a,b)=>a.ord.localeCompare(b.ord):(a,b)=>b.v-a.v);
+  const cats=catsE('despesa');
+  const sel=(k,opts)=>`<select onchange="CRF.${k}=this.value;render()">${opts.map(([v,t])=>`<option value="${esc(v)}" ${CRF[k]===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
+  return `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
+    ${sel('cartao',[['','Todos os cartões'],...cartoes.map(c=>[c.id,c.nome])])}
+    <span class="muted">Faturas de</span><input type="month" value="${CRF.de}" onchange="CRF.de=this.value;render()"><span class="muted">até</span><input type="month" value="${CRF.ate}" onchange="CRF.ate=this.value;render()">
+    ${sel('cat',[['','Todas as categorias'],...cats.map(c=>[c.id,c.nome]),['∅','Sem categoria']])}
+    <input id="crB" placeholder="Buscar descrição, estabelecimento..." value="${esc(CRF.busca)}">
+    <span class="muted">Agrupar por</span>${sel('agr',[['fatura','Fatura'],['categoria','Categoria'],['compra','Mês da compra'],['cartao','Cartão']])}
+    <span class="grow"></span><button class="btn" onclick="exportarCartao('excel')">Exportar Excel</button><button class="btn" onclick="exportarCartao('pdf')">PDF / imprimir</button></div></div>
+  <div class="grid g3" style="margin-bottom:14px">
+    <div class="card kpi"><div class="lbl">Total no período</div><div class="val">${brl(tot)}</div><div class="sub">${L.length} lançamento(s)</div></div>
+    <div class="card kpi"><div class="lbl">Média por fatura</div><div class="val">${brl(media)}</div><div class="sub">${meses.length} fatura(s)</div></div>
+    <div class="card kpi"><div class="lbl">Maior ${CRF.agr==='categoria'?'categoria':CRF.agr==='cartao'?'cartão':'mês'}</div><div class="val">${G.length?brl(Math.max(...G.map(x=>x.v))):'—'}</div><div class="sub">${G.length?esc(G.slice().sort((a,b)=>b.v-a.v)[0].k):''}</div></div>
+  </div>
+  <div class="grid g2" style="margin-bottom:14px">
+    <div class="card" style="padding:0"><div style="padding:16px 18px 0"><h3>Por ${{fatura:'fatura',categoria:'categoria',compra:'mês da compra',cartao:'cartão'}[CRF.agr]}</h3></div><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>${{fatura:'Fatura',categoria:'Categoria',compra:'Mês',cartao:'Cartão'}[CRF.agr]}</th><th class="num">Qtd.</th><th class="num">Valor</th><th class="num">%</th></tr></thead><tbody>
+      ${G.map(x=>`<tr><td><b>${esc(x.k)}</b></td><td class="num">${x.q}</td><td class="num">${brl(x.v)}</td><td class="num muted">${tot?(x.v/tot*100).toFixed(1).replace('.',','):'0'}%</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Sem compras no período.</td></tr>'}
+      ${G.length?`<tr><td><b>Total</b></td><td class="num"><b>${L.length}</b></td><td class="num"><b>${brl(tot)}</b></td><td></td></tr>`:''}</tbody></table></div></div>
+    <div class="card"><h3>Evolução das faturas</h3><div class="chart-box"><canvas id="chCart"></canvas></div></div>
+  </div>
+  <div class="card" style="padding:0"><div style="padding:16px 18px 0"><h3>Compras (${L.length})</h3></div><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Fatura</th><th>Data da compra</th><th>Descrição</th><th>Categoria</th>${CRF.cartao?'':'<th>Cartão</th>'}<th>Situação</th><th class="num">Valor</th></tr></thead><tbody>
+    ${L.map(l=>`<tr style="cursor:pointer" onclick="formLanc('${l.id}')"><td>${nomeFat(l._fat)}</td><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${l.total_parcelas>1?` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>`:''}${l.favorecido_id?`<br><span class="muted">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td>${CRF.cartao?'':`<td>${esc(l._c.nome)}</td>`}<td><span class="pill ${l.pago?'ok':'wait'}">${l.pago?'Fatura paga':'Na fatura'}</span></td><td class="num ${l.tipo==='receita'?'pos':''}">${l.tipo==='receita'?'estorno −':''}${brl(l.valor)}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma compra com esses filtros.</td></tr>'}
+  </tbody></table></div></div>`;
+}
+function ligarRelCartao(){
+  const b=$('#crB'); if(b) b.oninput=()=>{ clearTimeout(b._t); b._t=setTimeout(()=>{ CRF.busca=b.value; render(); const n=$('#crB'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+  const cartoes=contasE().filter(c=>c.tipo==='cartao'&&c.ativo), L=comprasCartao(cartoes);
+  const ms=[]; let m=CRF.de||S.mes; while(m<=(CRF.ate||S.mes) && ms.length<60){ ms.push(m); m=ym(addMeses(m+'-01',1)); }
+  const el=$('#chCart'); if(el && ms.length) graficos.push(new Chart(el,{type:'bar',data:{labels:ms.map(nomeFat),datasets:[{label:'Fatura',data:ms.map(k=>L.filter(l=>l._fat===k).reduce((a,l)=>a+valCart(l),0)),backgroundColor:CORES[1],borderRadius:4,borderSkipped:'bottom',maxBarThickness:22}]},options:optsBar()}));
+}
+window.exportarCartao = modo => {
+  const cartoes=contasE().filter(c=>c.tipo==='cartao'&&c.ativo), L=comprasCartao(cartoes);
+  const ftxt=[CRF.cartao?'Cartão: '+nomeContaA(CRF.cartao):'Todos os cartões','Faturas de '+nomeFat(CRF.de)+' a '+nomeFat(CRF.ate),CRF.cat?'Categoria: '+(CRF.cat==='∅'?'sem categoria':nomeCat(CRF.cat)):'',CRF.busca?'Busca: '+CRF.busca:''].filter(Boolean).join(' · ');
+  relatorioLista({modo, itens:L, cols:[['fat','Fatura',l=>nomeFat(l._fat)],['data','Data da compra',l=>fdata(l.data)],['desc','Descrição',l=>l.descricao+(l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:'')],
+      ['fav','Estabelecimento',l=>nomeFav(l.favorecido_id)],['cat','Categoria',l=>nomeCat(l.categoria_id)],['cart','Cartão',l=>l._c.nome],['sit','Situação',l=>l.pago?'Fatura paga':'Na fatura'],['obs','Observações',l=>l.obs||''],['valor','Valor',l=>valCart(l),true]],
+    presets:[['simples','Simples',['fat','data','desc','valor']],['completo','Completo',['fat','data','desc','fav','cat','cart','valor']]],
+    filtrosTxt:ftxt, lsKey:'fbb_cart_cols', padrao:'fat,data,desc,cat,valor', titulo:'Relatório do cartão de crédito', arquivo:'Cartao', largas:['obs']});
 };
 /* quando o total pago cobre a fatura, as compras dela passam a "Pago" */
 function itensFatura(c, mes){ return S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && mesFatura(c,l.data)===mes); }
@@ -1674,6 +1736,6 @@ function confirmar(msg, fn, rot='Excluir', cls='danger'){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=46"></script>
+<script src="processos.js?v=47"></script>
 </body>
 </html>
