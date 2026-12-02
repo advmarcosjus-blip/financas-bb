@@ -1594,6 +1594,7 @@ window.formLanc = (id, pre={}) => {
     <div class="s2 muted hidden" id="lResumo" style="margin:-4px 0 10px;font-size:13px"></div>`:''}
     <label class="f s2"><span>Observações</span><textarea id="lObs" rows="2">${esc(l.obs&&!l.obs.startsWith('fatura:')?l.obs:'')}</textarea></label>
   </div>
+  ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<div class="fgrid" style="margin-top:-4px"><label class="f"><span>Nº de parcelas</span><input id="lNEd" type="number" min="1" max="120" value="${ed.total_parcelas||1}"></label><div class="muted" style="align-self:end;font-size:12.5px;padding-bottom:12px">${ed.grupo_id?`Esta é a parcela ${ed.parcela}. Aumentar cria novas parcelas no fim; diminuir apaga as últimas em aberto.`:'Aumente para transformar este lançamento em parcelado (o valor acima é o de cada parcela).'}</div></div>`:''}
   ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, favorecido, categoria e conta ${ed.recorrente?'aos próximos meses (lançamento fixo sem prazo)':`às parcelas seguintes (${ed.parcela}/${ed.total_parcelas})`}</label>`:''}
   <div class="err" id="lErr2"></div>
   <div class="modal-actions">${ed?'<button class="btn danger" id="lDel">Excluir</button>':''}${ed&&ed.recorrente?`<button class="btn" onclick="encerrarRecorrencia('${ed.id}')" title="Para de repetir depois deste mês">⏹ Encerrar fixo</button>`:''}${ed?'<span style="margin-right:auto"></span>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="lOk">Salvar</button></div>`);
@@ -1652,6 +1653,14 @@ window.formLanc = (id, pre={}) => {
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
+    const nNovo = ed && $('#lNEd') ? Math.max(1,Math.min(120,Math.round(Number($('#lNEd').value)||1))) : null;
+    const nAtual = ed ? (ed.total_parcelas||1) : null;
+    if(ed && nNovo!=null && nNovo<nAtual){
+      const g=S.lanc.filter(x=>x.grupo_id===ed.grupo_id);
+      if(nNovo<ed.parcela){ $('#lErr2').textContent=`Não dá para ficar com menos de ${ed.parcela} parcelas editando a parcela ${ed.parcela}. Abra uma parcela anterior ou exclua esta.`; return; }
+      const pagas=g.filter(x=>x.parcela>nNovo && x.pago);
+      if(pagas.length){ $('#lErr2').textContent=`As parcelas ${pagas.map(x=>x.parcela).join(', ')} já foram pagas e não podem ser removidas.`; return; }
+    }
     if(ed){
       if(ed.obs&&ed.obs.startsWith('fatura:')) base.obs=ed.obs;
       await q(sb.from('lancamentos').update(base).eq('id',ed.id)); Object.assign(ed,base);
@@ -1661,6 +1670,7 @@ window.formLanc = (id, pre={}) => {
         const upd={descricao:desc,valor,categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario};
         if(seguintes.length){ await q(sb.from('lancamentos').update(upd).in('id',seguintes.map(x=>x.id))); seguintes.forEach(x=>Object.assign(x,upd)); }
       }
+      if(nNovo!=null && nNovo!==nAtual) await mudarParcelas(ed, nNovo);
     } else {
       const rep=$('#lRep').value, semFim=rep==='fixo'&&$('#lSemFim').checked;
       const n=semFim ? 120 : rep?Math.max(2,Math.min(120,Number($('#lN').value)||2)):1;
@@ -1692,6 +1702,26 @@ window.formLanc = (id, pre={}) => {
     } else confirmar('Excluir este lançamento?',()=>excluir([ed.id]));
   };
 };
+/* altera a quantidade de parcelas de um lançamento (ou transforma um avulso em parcelado) */
+async function mudarParcelas(ed, n){
+  if(!ed.grupo_id){ const g=uuid(); await q(sb.from('lancamentos').update({grupo_id:g,parcela:1,total_parcelas:1}).eq('id',ed.id)); Object.assign(ed,{grupo_id:g,parcela:1,total_parcelas:1}); }
+  let G=S.lanc.filter(x=>x.grupo_id===ed.grupo_id).sort((a,b)=>(a.parcela||0)-(b.parcela||0));
+  const pri=G[0], ult=G[G.length-1], atual=ult.parcela||G.length;
+  if(n<atual){
+    const del=G.filter(x=>x.parcela>n && !x.pago).map(x=>x.id), dep=S.lanc.filter(x=>x.reembolso_de && del.includes(x.reembolso_de) && !x.pago).map(x=>x.id), todos=del.concat(dep);
+    if(todos.length) await q(sb.from('lancamentos').delete().in('id',todos)); S.lanc=S.lanc.filter(x=>!todos.includes(x.id));
+  } else if(n>atual){
+    const c=byId(S.contas,ult.conta_id), cart=c?.tipo==='cartao', rows=[];
+    for(let k=atual+1;k<=n;k++){ const off=k-(pri.parcela||1), d=addMeses(pri.data,off);
+      const r={data:d,parcela:k,pago:false,data_pagamento:null,vencimento: cart ? vencFatura(c,mesFatura(c,d)) : addMeses(pri.vencimento||pri.data,off)};
+      ['escopo','tipo','descricao','valor','conta_id','conta_destino_id','categoria_id','cliente_id','processo_id','natureza_honorario','reembolsavel','favorecido_id','grupo_id','contrato_id'].forEach(x=>{ if(x in ult) r[x]=ult[x]; });
+      rows.push(r); }
+    const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc); for(const d of ins) await sincReembolso(d);
+  }
+  const tot=n>1?n:null;
+  await q(sb.from('lancamentos').update({total_parcelas:tot}).eq('grupo_id',ed.grupo_id)); S.lanc.filter(x=>x.grupo_id===ed.grupo_id).forEach(x=>x.total_parcelas=tot);
+  if(n===1){ await q(sb.from('lancamentos').update({grupo_id:null,parcela:null}).eq('id',ed.id)); Object.assign(ed,{grupo_id:null,parcela:null}); }
+}
 /* custa reembolsável -> receita "a receber" do cliente, vinculada pela coluna reembolso_de */
 async function sincReembolso(d){
   if(!d || d.tipo!=='despesa') return;
