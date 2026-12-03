@@ -1604,14 +1604,35 @@ function feriados(y){ if(_fer[y]) return _fer[y]; const s=new Set(['01-01','04-2
 function proxUtilBanco(iso){ const ok=v=>{ const w=new Date(v+'T12:00').getDay(); if(w===0||w===6) return false; const y=+v.slice(0,4); if(feriados(y).has(v)) return false; const p=pascoa(y), c=[48,47].map(n=>{ const d=new Date(p); d.setDate(d.getDate()-n); return isoDe(d); }); return !c.includes(v); }; let x=addDias(iso,1); while(!ok(x)) x=addDias(x,1); return x; }
 window.proxUtilBanco=proxUtilBanco;
 const recesso = iso => { const md=iso.slice(5); return md>='12-20' || md<='01-20'; };
-const diaUtil = iso => { const d=new Date(iso+'T12:00'), w=d.getDay(); return w!==0 && w!==6 && !feriados(+iso.slice(0,4)).has(iso) && !recesso(iso); };
+const diaUtilSemRecesso = iso => { const w=new Date(iso+'T12:00').getDay(); return w!==0 && w!==6 && !feriados(+iso.slice(0,4)).has(iso); };
+const diaUtil = iso => diaUtilSemRecesso(iso) && !recesso(iso);
 const proxUtil = iso => { let x=addDias(iso,1); while(!diaUtil(x)) x=addDias(x,1); return x; };
 const antUtil = iso => { let x=addDias(iso,-1); while(!diaUtil(x)) x=addDias(x,-1); return x; };
-function calcPrazo(dataDisp, dias){
-  const publicacao = proxUtil(dataDisp);          // 1º dia útil após a disponibilização
-  let fim = publicacao; for(let i=0;i<dias;i++) fim = proxUtil(fim);  // conta a partir do dia útil seguinte
-  return {publicacao, fim, evento: antUtil(fim)}; // evento um dia útil antes do vencimento
+// Prazo de publicação. Úteis (CPC): conta só dias úteis, suspenso no recesso de 20/12 a 20/01.
+// Corridos (CPP art. 798): exclui o dia do começo, começa no 1º dia útil após a publicação, conta todos os dias,
+// fica suspenso no recesso (art. 798-A) salvo réu preso/urgente, e termina prorrogado ao próximo dia útil.
+// Evento na agenda: 1 dia útil antes do vencimento.
+function calcPrazo(dataDisp, dias, corridos=false, urgente=false){
+  if(!corridos){
+    const publicacao = proxUtil(dataDisp);          // 1º dia útil após a disponibilização
+    let fim = publicacao; for(let i=0;i<dias;i++) fim = proxUtil(fim);
+    return {publicacao, inicio: proxUtil(publicacao), fim, evento: antUtil(fim)};
+  }
+  const util = x => diaUtilSemRecesso(x) && (urgente || !recesso(x));
+  const prox = x => { let y=addDias(x,1); while(!util(y)) y=addDias(y,1); return y; };
+  const publicacao = prox(dataDisp), inicio = prox(publicacao);
+  let fim = inicio, n = 1;
+  while(n < dias){ fim = addDias(fim,1); if(!urgente && recesso(fim)) continue; n++; }
+  if(!util(fim)) fim = prox(fim);
+  let evento = addDias(fim,-1); while(!util(evento)) evento = addDias(evento,-1);
+  return {publicacao, inicio, fim, evento};
 }
+window.calcPrazo = calcPrazo;
+// processo criminal: sugere contagem em dias corridos
+const ehCriminal = t => /crim|penal|j[uú]ri|habeas|inqu[eé]rito|termo circunstanciado|viol[eê]ncia dom[eé]stica|flagrante|cust[oó]dia|seeu/i.test(t||'');
+const criminalPub = x => { const p=byId(S.processos,x.processo_id); return ehCriminal([p?.acao,p?.vara,x.classe,x.orgao].join(' ')); };
+const prazoPub = x => x.prazo_dias ? calcPrazo(x.data_disp, x.prazo_dias, !!x.prazo_corridos, !!x.prazo_urgente) : null;
+const rotContagem = x => x.prazo_corridos ? 'dias corridos' : 'dias úteis';
 const NUM_EXT = {um:1,uma:1,dois:2,duas:2,tres:3,'três':3,cinco:5,dez:10,quinze:15,vinte:20,trinta:30,sessenta:60,noventa:90,quarenta:40};
 function extrairPrazo(texto){
   const t=(texto||'').toLowerCase().replace(/\s+/g,' ');
@@ -1623,10 +1644,10 @@ const procPorNumero = num => { const d=(num||'').replace(/\D/g,''); return d ? (
 const isoBr = iso => iso ? iso.split('-').reverse().join('/') : '';
 async function criarEventoPub(pub){
   const p=byId(S.processos,pub.processo_id), cli=p?nomeCliPuro(p.cliente_id):'';
-  const pres=pub.prazo_presumido, ini=(pub.tipo_documento||pub.tipo_comunicacao||'Intimação');
-  const titulo = (pres?'⚠ CONFERIR PRAZO (presumido '+pub.prazo_dias+' dias) · ':'PRAZO · ')+(cli||pub.numero||'')+' · '+ini;
-  const {fim, evento} = calcPrazo(pub.data_disp, pub.prazo_dias);
-  const desc = `Cliente: ${cli||'processo não cadastrado'}\nProcesso: ${pub.numero||''} (${pub.tribunal||''} · ${pub.orgao||''})\nDisponibilizado no DJEN em ${isoBr(pub.data_disp)}. Prazo de ${pub.prazo_dias} dias úteis${pres?' (presumido: confira nos autos)':''}, vencendo em ${isoBr(fim)}.\nEvento lançado 1 dia útil antes do vencimento.`;
+  const ini=(pub.tipo_documento||pub.tipo_comunicacao||'Intimação');
+  const titulo = 'PRAZO · '+(cli||pub.numero||'')+' · '+ini;
+  const {fim, evento} = prazoPub(pub);
+  const desc = `Cliente: ${cli||'processo não cadastrado'}\nProcesso: ${pub.numero||''} (${pub.tribunal||''} · ${pub.orgao||''})\nDisponibilizado no DJEN em ${isoBr(pub.data_disp)}. Prazo de ${pub.prazo_dias} ${rotContagem(pub)}${pub.prazo_corridos&&pub.prazo_urgente?' (réu preso/urgente: corre no recesso)':''}, vencendo em ${isoBr(fim)}.\nEvento lançado 1 dia útil antes do vencimento.`;
   const row={tipo:'prazo',titulo:titulo.slice(0,200),data:evento,descricao:desc,processo_id:pub.processo_id||null,cliente_id:p?.cliente_id||null};
   if(pub.evento_id && byId(S.eventos,pub.evento_id)){ await q(sb.from('eventos').update(row).eq('id',pub.evento_id)); Object.assign(byId(S.eventos,pub.evento_id),row); return {id:pub.evento_id, fim}; }
   const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); return {id:d[0].id, fim};
@@ -1650,11 +1671,13 @@ window.buscarPublicacoes = async (silencioso=false, per=null) => {
         const pz = sig ? null : extrairPrazo(it.texto);
         const pub={djen_id:it.id, data_disp:it.data_disponibilizacao, tribunal:it.siglaTribunal, orgao:it.nomeOrgao, tipo_comunicacao:it.tipoComunicacao, tipo_documento:it.tipoDocumento, classe:it.nomeClasse,
           numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:o.rot,
-          prazo_dias: pz||5, prazo_presumido: !pz, status:'nova'};
-        if(!o.meu){ pub.origem='outro'; pub.data_fim=calcPrazo(pub.data_disp,pub.prazo_dias).fim; const {data,error}=await sb.from('publicacoes').insert(pub).select(); if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); continue; } S.publicacoes.unshift(data[0]); novos++; continue; }
-        const ev=await criarEventoPub(pub); pub.evento_id=ev.id; pub.data_fim=ev.fim;
+          prazo_dias: pz, prazo_presumido: !pz, status:'nova'};
+        // o prazo só vai para a agenda quando a publicação for tratada
+        pub.prazo_corridos = ehCriminal([proc?.acao,proc?.vara,it.nomeClasse,it.nomeOrgao].join(' '));
+        pub.data_fim = pz ? prazoPub(pub).fim : null;
+        if(!o.meu) pub.origem='outro';
         const {data,error}=await sb.from('publicacoes').insert(pub).select();
-        if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); await sb.from('eventos').delete().eq('id',ev.id); S.eventos=S.eventos.filter(x=>x.id!==ev.id); continue; }
+        if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); continue; }
         S.publicacoes.unshift(data[0]); novos++;
       }
       if(!itens.length) break; pagina++;
@@ -1685,7 +1708,7 @@ window.buscarPublicacoes = async (silencioso=false, per=null) => {
   }
   if(!per) await salvarPref('djen_ultima_busca', fim);
   if(erros.length) toast('Publicações: '+erros[0]);
-  else if(novos || !silencioso) toast(novos ? `${novos} publicação(ões) nova(s), com prazo lançado na agenda.` : 'Nenhuma publicação nova.');
+  else if(novos || !silencioso) toast(novos ? `${novos} publicação(ões) nova(s). O prazo vai para a agenda quando você tratar cada uma.` : 'Nenhuma publicação nova.');
   if(novos || !silencioso) render();
   return novos;
 };
@@ -1729,7 +1752,7 @@ VIEWS.p_publicacoes = () => {
       ${PUBF.venc==='periodo'?`<input type="date" value="${PUBF.vde}" onchange="PUBF.vde=this.value;VIEWS.p_publicacoes()"><span class="muted">até</span><input type="date" value="${PUBF.vate}" onchange="PUBF.vate=this.value;VIEWS.p_publicacoes()">`:''}</div>
     <div class="filters" style="margin:0">${lab('Origem')}${sel('tribunal',tribs,'Todos os tribunais')}${sel('orgao',orgaos,'Todos os órgãos / varas',280)}${sel('tipo',tipos,'Todos os tipos de documento',240)}</div>
     <div class="filters" style="margin:0">${lab('Cliente e processo')}${sel('cli',clis,'Todos os clientes',260)}${sel('vinc',[['com','Vinculadas a processo'],['sem','Sem processo cadastrado']],'Com e sem processo')}${sel('agenda',[['aberto','Prazo em aberto na agenda'],['concluido','Prazo concluído'],['sem','Sem evento na agenda']],'Qualquer situação na agenda')}</div>
-    <div class="filters" style="margin:0">${lab('Outros')}<label class="chk" style="margin:0"><input type="checkbox" ${PUBF.pres?'checked':''} onchange="PUBF.pres=this.checked;VIEWS.p_publicacoes()"> Só prazo presumido</label>
+    <div class="filters" style="margin:0">${lab('Outros')}<label class="chk" style="margin:0"><input type="checkbox" ${PUBF.pres?'checked':''} onchange="PUBF.pres=this.checked;VIEWS.p_publicacoes()"> Só prazo não identificado</label>
       <span class="muted" style="font-size:12.5px;margin-left:12px">Ordenar</span><select onchange="PUBF.ord=this.value;VIEWS.p_publicacoes()">${[['disp','Mais recentes primeiro'],['antigas','Mais antigas primeiro'],['prazo','Prazo mais próximo']].map(([v,t])=>`<option value="${v}" ${PUBF.ord===v?'selected':''}>${t}</option>`).join('')}</select>
       <span class="grow"></span>${ativos?`<button class="btn sm" onclick="Object.assign(PUBF,PUBF0());VIEWS.p_publicacoes()">Limpar filtros</button>`:''}</div>
   </div>`;
@@ -1764,16 +1787,16 @@ function cardPub(x){
     <div class="grow"><div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
       <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">${esc(nomeCli(p.cliente_id))}</a>`:`<span class="pill late">processo não cadastrado</span>`}</div>
       <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · '+esc(pols):''}</div></div>
-    <div style="text-align:right;min-width:190px"><div class="${x.prazo_presumido?'neg':''}" style="font-weight:600">${x.prazo_dias} dias úteis${x.prazo_presumido?' (presumido)':''}</div>
-      <div class="muted" style="font-size:12.5px">vence ${isoBr(x.data_fim)}${ev?` · agenda ${isoBr(ev.data)}`:' · sem evento'}</div></div></div>
+    <div style="text-align:right;min-width:190px">${x.prazo_dias?`<div style="font-weight:600">${x.prazo_dias} ${rotContagem(x)}${ev?'':' <span class="muted" style="font-weight:400">(a confirmar)</span>'}</div>
+      <div class="muted" style="font-size:12.5px">vence ${isoBr(prazoPub(x).fim)}${ev?` · agenda ${isoBr(ev.data)}`:' · fora da agenda'}</div>`:`<div class="neg" style="font-weight:600">Prazo não identificado</div><div class="muted" style="font-size:12.5px">${ev?'agenda '+isoBr(ev.data):'informe ao tratar'}</div>`}</div></div>
   <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
-    ${ed?`<span class="muted" style="font-size:12.5px">Prazo:</span><input type="number" min="1" max="120" value="${x.prazo_dias}" id="pz-${x.id}" style="width:64px;padding:4px 6px;border:1px solid var(--line);border-radius:6px"><button class="btn sm" onclick="ajustarPrazoPub('${x.id}')">Recalcular e atualizar agenda</button>`:''}
     ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}
     ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="vincularPub('${x.id}')">Vincular a processo existente</button><button class="btn sm" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo novo</button>`:''}
     ${p&&pode('processos','editar')?`<button class="btn sm" onclick="andamentoDaPub('${x.id}')">Registrar como andamento</button>`:''}
     <span class="grow"></span>
-    ${ed&&x.status!=='tratada'?`<button class="btn sm pri" onclick="statusPub('${x.id}','tratada')">Marcar tratada</button>`:''}
+    ${ed&&(x.origem||'minha')==='minha'?`<button class="btn sm ${x.status==='tratada'?'':'pri'}" onclick="tratarPub('${x.id}')">${x.status==='tratada'?'Alterar prazo':'Tratar'}</button>`:''}
+    ${ed&&(x.origem||'minha')!=='minha'&&x.status!=='tratada'?`<button class="btn sm pri" onclick="statusPub('${x.id}','tratada')">Marcar tratada</button>`:''}
     ${ed&&x.status==='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','ignorada')">Ignorar</button>`:''}
     ${ed&&x.status!=='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','nova')">Voltar para novas</button>`:''}</div></div>`;
 }
@@ -1821,12 +1844,51 @@ window.statusPub = async (id, st) => {
     return confirmar('Ignorar esta publicação? O prazo lançado na agenda também será apagado.', async()=>{ await q(sb.from('eventos').delete().eq('id',x.evento_id)); S.eventos=S.eventos.filter(e=>e.id!==x.evento_id); await q(sb.from('publicacoes').update({status:st,evento_id:null}).eq('id',id)); Object.assign(x,{status:st,evento_id:null}); render(); }); }
   await q(sb.from('publicacoes').update({status:st}).eq('id',id)); x.status=st; render();
 };
-window.ajustarPrazoPub = async id => {
-  const x=byId(S.publicacoes,id), n=Number($('#pz-'+id).value); if(!(n>0)) return;
-  Object.assign(x,{prazo_dias:n, prazo_presumido:false}); const ev=await criarEventoPub(x);
-  await q(sb.from('publicacoes').update({prazo_dias:n,prazo_presumido:false,evento_id:ev.id,data_fim:ev.fim}).eq('id',id)); Object.assign(x,{evento_id:ev.id,data_fim:ev.fim});
-  toast('Prazo de '+n+' dias úteis: vence '+isoBr(ev.fim)+'. Agenda atualizada.'); render();
+// Tratar publicação: confirma o prazo, escolhe úteis/corridos e lança o evento na agenda
+window.tratarPub = id => {
+  const x=byId(S.publicacoes,id), p=byId(S.processos,x.processo_id), ev=byId(S.eventos,x.evento_id);
+  const corr = x.evento_id||x.status==='tratada' ? !!x.prazo_corridos : (x.prazo_corridos || criminalPub(x));
+  abrirModal(`<h3>Tratar publicação</h3>
+  <p class="muted" style="margin-top:-6px;font-size:13px">${esc(x.numero||'')}${p?' · '+esc(nomeCli(p.cliente_id)):''} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} · disponibilizada em ${isoBr(x.data_disp)}</p>
+  <div class="fgrid"><label class="f"><span>Prazo (dias)</span><input type="number" id="tpDias" min="1" max="365" value="${x.prazo_dias||''}" placeholder="${x.prazo_dias?'':'não identificado no texto'}"></label>
+  <label class="f"><span>Contagem</span><select id="tpModo"><option value="uteis" ${corr?'':'selected'}>Dias úteis (cível, CPC)</option><option value="corridos" ${corr?'selected':''}>Dias corridos (criminal, CPP)</option></select></label></div>
+  <label class="chk" id="tpUrgW"><input type="checkbox" id="tpUrg" ${x.prazo_urgente?'checked':''}> Réu preso / urgente (corre também no recesso de 20/12 a 20/01)</label>
+  <label class="chk"><input type="checkbox" id="tpSem"> Sem prazo (só ciência): trata sem lançar na agenda${ev?' e apaga o evento já lançado':''}</label>
+  ${p&&pode('processos','editar')?`<label class="chk"><input type="checkbox" id="tpAnd" ${x.status==='tratada'?'':'checked'}> Registrar também como andamento do processo</label>`:''}
+  <div class="card" id="tpPrev" style="margin:10px 0;font-size:13.5px;background:#f4f7fc"></div>
+  <div class="err" id="tpErr"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="tpOk">Salvar e marcar tratada</button></div>`,{medio:true});
+  const prev = () => {
+    const sem=$('#tpSem').checked, n=Number($('#tpDias').value), cr=$('#tpModo').value==='corridos';
+    $('#tpUrgW').style.display = cr ? '' : 'none'; ['#tpDias','#tpModo','#tpUrg'].forEach(s=>$(s).disabled=sem);
+    if(sem){ $('#tpPrev').innerHTML='Nenhum evento será lançado na agenda.'; return; }
+    if(!(n>0)){ $('#tpPrev').innerHTML='<span class="neg">Informe o prazo em dias.</span>'; return; }
+    const c=calcPrazo(x.data_disp, n, cr, cr&&$('#tpUrg').checked);
+    $('#tpPrev').innerHTML=`Publicação: <b>${isoBr(c.publicacao)}</b> · início da contagem: <b>${isoBr(c.inicio)}</b><br>Vencimento: <b>${isoBr(c.fim)}</b> · evento na agenda: <b>${isoBr(c.evento)}</b> (1 dia útil antes)`;
+  };
+  ['#tpDias','#tpModo','#tpUrg','#tpSem'].forEach(s=>{ $(s).oninput=prev; $(s).onchange=prev; }); prev();
+  $('#tpOk').onclick = async () => {
+    const sem=$('#tpSem').checked, n=Number($('#tpDias').value), cr=$('#tpModo').value==='corridos', urg=cr&&$('#tpUrg').checked;
+    if(!sem && !(n>0)){ $('#tpErr').textContent='Informe o prazo em dias ou marque "Sem prazo".'; return; }
+    $('#tpOk').disabled=true;
+    try{
+      if(sem){
+        if(x.evento_id && byId(S.eventos,x.evento_id)){ await q(sb.from('eventos').delete().eq('id',x.evento_id)); S.eventos=S.eventos.filter(e=>e.id!==x.evento_id); }
+        await q(sb.from('publicacoes').update({status:'tratada',evento_id:null}).eq('id',id)); Object.assign(x,{status:'tratada',evento_id:null});
+        toast('Publicação tratada, sem prazo na agenda.');
+      } else {
+        Object.assign(x,{prazo_dias:n, prazo_presumido:false, prazo_corridos:cr, prazo_urgente:urg});
+        const e=await criarEventoPub(x);
+        await q(sb.from('publicacoes').update({prazo_dias:n,prazo_presumido:false,prazo_corridos:cr,prazo_urgente:urg,evento_id:e.id,data_fim:e.fim,status:'tratada'}).eq('id',id));
+        Object.assign(x,{evento_id:e.id,data_fim:e.fim,status:'tratada'});
+        toast(`Prazo de ${n} ${cr?'dias corridos':'dias úteis'}: vence ${isoBr(e.fim)}. Evento lançado em ${isoBr(byId(S.eventos,e.id)?.data)}.`);
+      }
+      if($('#tpAnd')?.checked) await andamentoDaPub(id);
+      modalSujo=false; fecharModal(); render();
+    } finally { const b=$('#tpOk'); if(b) b.disabled=false; }
+  };
 };
+window.ajustarPrazoPub = window.tratarPub;
 window.cadastrarDaPub = id => { const x=byId(S.publicacoes,id);
   formProcesso(null,{numero:x.numero,tribunal:x.tribunal,vara:x.orgao,sistema:x.tribunal==='TJMG'?'eproc':'PJe'});
   const obs=setInterval(async()=>{ if(!$('#modal').classList.contains('hidden')) return; clearInterval(obs); const p=procPorNumero(x.numero); if(p){ x.processo_id=p.id; await q(sb.from('publicacoes').update({processo_id:p.id}).eq('id',id)); if(x.evento_id) await criarEventoPub(x); render(); } },800); };
@@ -1835,8 +1897,8 @@ window.andamentoDaPub = async id => { const x=byId(S.publicacoes,id);
   const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); toast('Andamento registrado no processo.'); };
 window.formOabs = () => { const L=oabsMonitoradas(), N=nomesMonitorados(), LO=oabsOutros(), NO=nomesOutros(), M=S.clientes.filter(c=>c.monitorar_djen).sort((a,b)=>a.nome.localeCompare(b.nome)), MP=S.processos.filter(p=>p.monitorar_djen);
   abrirModal(`<h3>Monitoramento de publicações (DJEN)</h3>
-  <p class="muted" style="margin-top:-6px;font-size:13px">A busca roda todo dia às 7h no servidor e também ao abrir o sistema. Só as <b>suas</b> OABs e nomes lançam prazo na agenda. Outros advogados, clientes e processos monitorados só geram alerta.</p>
-  <h4 style="margin:6px 0">Minhas (lançam prazo na agenda)</h4>
+  <p class="muted" style="margin-top:-6px;font-size:13px">A busca roda todo dia às 7h no servidor e também ao abrir o sistema. As publicações das <b>suas</b> OABs e nomes ficam em Minhas publicações: o prazo vai para a agenda quando você trata cada uma. Outros advogados, clientes e processos monitorados só geram alerta.</p>
+  <h4 style="margin:6px 0">Minhas (prazo na agenda ao tratar)</h4>
   <div class="fgrid"><label class="f"><span>OABs (uma por linha, número/UF)</span><textarea id="oabT" rows="5" placeholder="161542/MG">${L.map(o=>o.num+'/'+o.uf).join('\n')}</textarea></label>
   <label class="f"><span>Nomes de advogados (um por linha)</span><textarea id="nomT" rows="5" placeholder="MARCOS VINICIUS BARBOSA LIMA">${N.join('\n')}</textarea></label></div>
   <h4 style="margin:6px 0">Outros advogados (só acompanhar, sem prazo na agenda)</h4>
