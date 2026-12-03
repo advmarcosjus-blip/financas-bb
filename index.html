@@ -42,6 +42,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .login-marca h2{font-size:30px;font-weight:300;line-height:1.25;margin:0 0 12px;max-width:420px}
 .login-marca p{color:#c9d4e8;margin:0;max-width:420px;line-height:1.5}
 .login-marca .rod{font-size:12px;color:#9fb0cc}
+.login-marca h2.frase{min-height:2.5em}
+.login-marca h2.frase .cur{display:inline-block;width:2px;height:1em;background:#c9d4e8;margin-left:3px;vertical-align:-0.12em;animation:pisca 1s steps(1) infinite}
+@keyframes pisca{50%{opacity:0}}
 .login-lado{display:flex;align-items:center;justify-content:center;padding:32px}
 .login-box{width:100%;max-width:360px}
 .login-box .logo{height:62px;margin-bottom:26px}
@@ -237,7 +240,7 @@ details.ms[open] summary{border-color:var(--accent)}
 <div id="login" class="hidden">
   <div class="login-marca">
     <div class="lm-top"><img src="logo.png" alt="Barbosa & Biondi Advogados"></div>
-    <div><h2>Gestão do escritório em um só lugar</h2><p>Clientes, processos, prazos, documentos e financeiro do Barbosa &amp; Biondi Advogados.</p></div>
+    <div><h2 class="frase"><span id="lmFrase">Excelência em serviços jurídicos.</span><span class="cur"></span></h2><p>Barbosa &amp; Biondi Advogados</p></div>
     <div class="rod">Rua Safira, n.º 64, Vale dos Diamantes · Diamantina/MG</div>
     <img class="simb" src="simbolo.png" alt="">
   </div>
@@ -363,6 +366,19 @@ const CAT_PADRAO = {
 /* ================= AUTH ================= */
 let modoCadastro = false;
 $('#lToggle').onclick = e => { e.preventDefault(); modoCadastro=!modoCadastro; $('#lBtn').textContent = modoCadastro?'Criar conta':'Entrar'; $('#lToggle').textContent = modoCadastro?'Já tenho conta':'Criar conta'; $('#lErr').textContent=''; };
+// frases da tela de entrada, digitadas e apagadas em sequência
+(function(){
+  const F=['Excelência em serviços jurídicos.','Estratégia, técnica e compromisso.','Cada cliente, uma causa tratada com cuidado.','Advocacia com ética e resultado.'];
+  const el=$('#lmFrase'); if(!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let i=0, n=F[0].length, apagando=false;
+  const passo=()=>{
+    if($('#login').classList.contains('hidden')) return setTimeout(passo,1500);
+    const f=F[i];
+    if(!apagando){ el.textContent=f.slice(0,++n); if(n>=f.length){ apagando=true; return setTimeout(passo,2600); } return setTimeout(passo,55); }
+    el.textContent=f.slice(0,--n); if(n<=0){ apagando=false; i=(i+1)%F.length; return setTimeout(passo,350); } setTimeout(passo,25);
+  };
+  n=F[0].length; apagando=true; setTimeout(passo,2600);
+})();
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); $('#lErr').textContent='';
   const email=$('#lEmail').value.trim(), password=$('#lSenha').value;
