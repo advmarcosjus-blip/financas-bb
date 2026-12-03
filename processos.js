@@ -1631,10 +1631,11 @@ async function criarEventoPub(pub){
   if(pub.evento_id && byId(S.eventos,pub.evento_id)){ await q(sb.from('eventos').update(row).eq('id',pub.evento_id)); Object.assign(byId(S.eventos,pub.evento_id),row); return {id:pub.evento_id, fim}; }
   const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); return {id:d[0].id, fim};
 }
-window.buscarPublicacoes = async (silencioso=false) => {
+window.buscarPublicacoes = async (silencioso=false, per=null) => {
   if(!pode('agenda','editar')) return;
   const ult = lerPref('djen_ultima_busca');
-  const ini = ult ? addDias(ult,-2) : addDias(hoje(),-10), fim = hoje();
+  // período escolhido na tela; sem ele, continua de onde parou
+  const ini = per?.de || (ult ? addDias(ult,-2) : addDias(hoje(),-10)), fim = per?.ate || hoje();
   let novos=0, erros=[];
   for(const o of fontesDjen()){
     let pagina=1, total=Infinity;
@@ -1681,7 +1682,7 @@ window.buscarPublicacoes = async (silencioso=false) => {
       if(!itens.length) break; pagina++;
     }
   }
-  await salvarPref('djen_ultima_busca', fim);
+  if(!per) await salvarPref('djen_ultima_busca', fim);
   if(erros.length) toast('Publicações: '+erros[0]);
   else if(novos || !silencioso) toast(novos ? `${novos} publicação(ões) nova(s), com prazo lançado na agenda.` : 'Nenhuma publicação nova.');
   if(novos || !silencioso) render();
@@ -1739,10 +1740,15 @@ VIEWS.p_publicacoes = () => {
     <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
     <span class="muted" style="font-size:12.5px">${P.length} publicação(ões)</span>
     <span class="grow"></span><span class="muted" style="font-size:12.5px">Última busca: ${isoBr(lerPref('djen_ultima_busca'))||'nunca'} · OAB ${oabsMonitoradas().map(o=>o.num+'/'+o.uf).join(', ')} e nome ${nomesMonitorados().join(', ')}</span>
-    ${ehDono()?`<button class="btn" onclick="formOabs()">Monitoramento</button>`:''}<button class="btn pri" id="pbBuscar">Buscar agora</button></div>
+    ${ehDono()?`<button class="btn" onclick="formOabs()">Monitoramento</button>`:''}<span class="muted" style="font-size:12.5px" title="Opcional. Sem datas, busca desde a última busca até hoje.">Período</span><input type="date" id="pbDe" value="${PUBF.bDe||''}" title="De (opcional)" style="max-width:140px"><span class="muted">a</span><input type="date" id="pbAte" value="${PUBF.bAte||''}" title="Até (opcional)" style="max-width:140px"><button class="btn pri" id="pbBuscar">Buscar agora</button></div>
   ${caixaFiltros('pub', avancados, ativos)}
   ${P.map(cardPub).join('') || `<div class="card empty">${PUBF.status==='nova'&&!ativos?'Nenhuma publicação nova. Clique em "Buscar agora".':'Nenhuma publicação com esses filtros.'}</div>`}`;
-  $('#pbBuscar').onclick=async()=>{ $('#pbBuscar').disabled=true; $('#pbBuscar').textContent='Buscando...'; try{ await buscarPublicacoes(false); }finally{ VIEWS.p_publicacoes(); } };
+  $('#pbDe').onchange=()=>PUBF.bDe=$('#pbDe').value; $('#pbAte').onchange=()=>PUBF.bAte=$('#pbAte').value;
+  $('#pbBuscar').onclick=async()=>{ const de=$('#pbDe').value, ate=$('#pbAte').value;
+    if((de&&!ate)||(!de&&ate)){ toast('Preencha as duas datas do período, ou deixe as duas em branco.'); return; }
+    if(de&&ate&&de>ate){ toast('A data inicial é depois da final.'); return; }
+    if(de&&ate&&(new Date(ate)-new Date(de))/86400000>92){ toast('Período máximo de 3 meses por busca.'); return; }
+    $('#pbBuscar').disabled=true; $('#pbBuscar').textContent='Buscando...'; try{ await buscarPublicacoes(false, de&&ate?{de,ate}:null); }finally{ VIEWS.p_publicacoes(); } };
   let t; $('#pbB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ PUBF.busca=$('#pbB').value; VIEWS.p_publicacoes(); const x=$('#pbB'); x.focus(); x.setSelectionRange(x.value.length,x.value.length); },300); };
 };
 function cardPub(x){
