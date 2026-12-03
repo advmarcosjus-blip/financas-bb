@@ -1,6 +1,10 @@
 /* =====================================================================
    CLIENTES
    ===================================================================== */
+// telefones adicionais do cliente (além do principal)
+const telsExtra = c => Array.isArray(c?.telefones_extra) ? c.telefones_extra.filter(t=>t&&t.tel) : [];
+const REGIMES_BENS = ['comunhão parcial de bens','comunhão universal de bens','separação total de bens','separação obrigatória de bens','participação final nos aquestos'];
+const ORIGENS_CLI = ['Indicação de cliente','Indicação de outro profissional','Instagram','Google','Site','WhatsApp','Já era cliente','Outro'];
 const CF0 = () => ({busca:'', ativo:'1', tipo:'', cidade:'', uf:'', comProc:'', aReceber:'', etq:'', cad:'', aniv:'', rep:'', monit:'', ordem:'nome'});
 Object.assign(CF, CF0(), CF);
 function nAtivosCF(){ const P=CF0(); return Object.keys(P).filter(k=>k!=='busca'&&k!=='ordem'&&CF[k]!==P[k]).length; }
@@ -45,11 +49,11 @@ VIEWS.p_clientes = () => {
     else if(CF.rep==='com') C=C.filter(c=>precisaRep(c));
     if(CF.aniv==='mes') C=C.filter(c=>c.nascimento && c.nascimento.slice(5,7)===h.slice(5,7));
     else if(CF.aniv==='prox') C=C.filter(c=>{ if(!c.nascimento) return false; for(let i=0;i<=15;i++){ if(addDias(h,i).slice(5)===c.nascimento.slice(5)) return true; } return false; });
-    if(b) C=C.filter(c=>buscaOk(nomeCliExib(c)+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||''),b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
+    if(b) C=C.filter(c=>buscaOk(nomeCliExib(c)+' '+(c.apelido||'')+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||''),b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || [c.telefone,...telsExtra(c).map(t=>t.tel)].join(' ').replace(/\D/g,'').includes(bd))));
     C.sort(CF.ordem==='recentes'?(a,b)=>(b.created_at||'').localeCompare(a.created_at||''):CF.ordem==='procs'?(a,b)=>procsDoCli(b.id).length-procsDoCli(a.id).length:(a,b)=>a.nome.localeCompare(b.nome));
     $('#cfN').textContent=C.length+' cliente(s)'; CLI_FILTRADOS=C;
     $('#cfBody').innerHTML = C.map(c=>{ const aR=aRec(c).reduce((s,l)=>s+Number(l.valor),0);
-      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}${c.ativo===false?' <span class="pill neu">inativo</span>':''}${c.monitorar_djen?' <span class="pill mon" title="Publicações buscadas todo dia no DJEN">monitorado</span>':''}${precisaRep(c)?(c.representante_id?` <span class="pill neu" title="Representado por ${esc(nomeCli(c.representante_id))}">${(c.tipo||'PF')==='PJ'?'PJ':'menor'}</span><br><span class="muted" style="font-size:12.5px">rep. ${esc(nomeCliPuro(c.representante_id))}${c.representante_qualidade?' ('+esc(c.representante_qualidade)+')':''}</span>`:' <span class="pill late">sem representante</span>'):''}</td><td>${esc(c.documento||'')}</td><td>${esc(c.telefone||'')}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}${c.uf?'/'+esc(c.uf):''}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente com esses filtros.</td></tr>';
+      return `<tr style="cursor:pointer" onclick="abrirCliente('${c.id}')"><td><b>${esc(c.nome)}</b>${c.apelido?' <span class="muted">('+esc(c.apelido)+')</span>':''}${c.tipo==='PJ'?' <span class="pill neu">PJ</span>':''}${c.ativo===false?' <span class="pill neu">inativo</span>':''}${c.monitorar_djen?' <span class="pill mon" title="Publicações buscadas todo dia no DJEN">monitorado</span>':''}${precisaRep(c)?(c.representante_id?` <span class="pill neu" title="Representado por ${esc(nomeCli(c.representante_id))}">${(c.tipo||'PF')==='PJ'?'PJ':'menor'}</span><br><span class="muted" style="font-size:12.5px">rep. ${esc(nomeCliPuro(c.representante_id))}${c.representante_qualidade?' ('+esc(c.representante_qualidade)+')':''}</span>`:' <span class="pill late">sem representante</span>'):''}</td><td>${esc(c.documento||'')}</td><td>${c.telefone?'<b>'+esc(c.telefone)+'</b>':''}${telsExtra(c).length?` <span class="muted" title="${esc(telsExtra(c).map(t=>t.tel+(t.desc?' ('+t.desc+')':'')).join(', '))}">+${telsExtra(c).length}</span>`:''}${c.email?'<br><span class="muted">'+esc(c.email)+'</span>':''}</td><td>${esc(c.cidade||'')}${c.uf?'/'+esc(c.uf):''}</td><td class="num">${procsDoCli(c.id).length||''}</td>${verFin()?`<td class="num">${aR?brl(aR):''}</td>`:''}</tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum cliente com esses filtros.</td></tr>';
   };
   const liga={cfRep:'rep',cfMo:'monit',cfA:'ativo',cfT:'tipo',cfCid:'cidade',cfUf:'uf',cfP:'comProc',cfE:'etq',cfR:'aReceber',cfC:'cad',cfAn:'aniv',cfO:'ordem'};
   Object.entries(liga).forEach(([id,k])=>{ if($('#'+id)) $('#'+id).onchange=()=>{ CF[k]=$('#'+id).value; pintar(); }; });
@@ -64,7 +68,7 @@ function colunasCliente(){
   const cols=[
     ['nome','Nome',c=>nomeCliExib(c)],['tipo','Tipo',c=>c.tipo||'PF'],['doc','CPF / CNPJ',c=>c.documento||''],['rg','RG',c=>[c.rg,c.orgao_rg].filter(Boolean).join(' ')],
     ['nasc','Nascimento',c=>fdata(c.nascimento)||''],['nac','Nacionalidade',c=>generoTexto(c,c.nacionalidade||'')],['ec','Estado civil',c=>generoTexto(c,c.estado_civil||'')],
-    ['prof','Profissão',c=>generoTexto(c,c.profissao||'')],['tel','Telefone',c=>c.telefone||''],['email','E-mail',c=>c.email||''],
+    ['prof','Profissão',c=>generoTexto(c,c.profissao||'')],['tel','Telefone',c=>[c.telefone,...telsExtra(c).map(t=>t.tel+(t.desc?' ('+t.desc+')':''))].filter(Boolean).join(', ')],['email','E-mail',c=>c.email||''],
     ['end','Endereço',c=>c.endereco||montarEndereco(c)||''],['cid','Cidade/UF',c=>[c.cidade,c.uf].filter(Boolean).join('/')],['cep','CEP',c=>c.cep||''],
     ['rep','Representante',c=>rep(c)?[rep(c).nome,c.representante_qualidade].filter(Boolean).join(' · '):''],
     ['nproc','Processos',c=>procsDoCli(c.id).length],['nativ','Processos ativos',c=>procsDoCli(c.id).filter(procAtivo).length],
@@ -160,9 +164,9 @@ VIEWS.p_cliente = () => {
     ${pode('documentos','gerar')?`<button class="btn" onclick="gerarPara('${c.id}')">Gerar documento</button>`:''}
     ${ehDono()?`<button class="btn" onclick="S.area='fin';lsSet('fbb_area','fin');S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${c.id}'});render()">Lançar honorário</button>`:''}</div>
   <div class="grid g2">
-    <div class="card"><h3>Cadastro</h3>
+    <div class="card"><div style="font-size:22px;font-weight:700;line-height:1.25;margin-bottom:10px">${esc(c.nome)}${c.apelido?` <span class="muted" style="font-size:15px;font-weight:400">(${esc(c.apelido)})</span>`:''}${c.justica_gratuita?' <span class="pill neu" style="font-size:12px;vertical-align:middle">justiça gratuita</span>':''}</div><h3>Cadastro</h3>
       ${campo('CPF / CNPJ',c.documento)}${campo('RG',c.rg?(c.rg+(c.orgao_rg?' · '+c.orgao_rg:'')):'')}${campo('Nacionalidade',c.nacionalidade)}${campo('Estado civil',c.estado_civil)}${campo('Profissão',c.profissao)}
-      ${campo('Nascimento',fdata(c.nascimento))}${campo('Telefone',c.telefone)}${campo('E-mail',c.email)}${campo('Endereço',c.endereco)}${campo('Cidade',c.cidade)}${campo('Observações',c.obs)}${campo('Monitorar publicações',c.monitorar_djen?'Sim, busca diária no DJEN pelo nome':'')}${precisaRep(c)?campoH((c.tipo||'PF')==='PJ'?'Representante (assina)':'Representante legal', c.representante_id?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.representante_id}')">${esc(nomeCli(c.representante_id))}</a> · ${esc(c.representante_qualidade||'')}`:'<span class="neg">não informado</span>'):''}${S.clientes.some(x=>x.representante_id===c.id)?campoH('Representa',S.clientes.filter(x=>x.representante_id===c.id).map(x=>`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${x.id}')">${esc(x.nome)}</a>`).join(', ')):''}
+      ${campo('Nascimento',fdata(c.nascimento))}${campo('Naturalidade',[c.naturalidade,c.naturalidade_uf].filter(Boolean).join('/'))}${campoH('Filiação',[c.nome_mae?'Mãe: '+esc(c.nome_mae):'',c.nome_pai?'Pai: '+esc(c.nome_pai):''].filter(Boolean).join('<br>'))}${campoH(telsExtra(c).length?'Telefones':'Telefone',[c.telefone?'<b>'+esc(c.telefone)+'</b>':'',...telsExtra(c).map(t=>esc(t.tel)+(t.desc?' <span class="muted">('+esc(t.desc)+')</span>':''))].filter(Boolean).join('<br>'))}${campo('E-mail',c.email)}${campo('E-mail secundário',c.email2)}${campoH('Cônjuge / companheiro(a)',c.conjuge_id&&byId(S.clientes,c.conjuge_id)?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.conjuge_id}')">${esc(byId(S.clientes,c.conjuge_id).nome)}</a>`:esc(c.conjuge_nome||''))}${campo('Regime de bens',c.regime_bens)}${campo('Casamento / união',fdata(c.data_casamento))}${campo('PIS / NIT',c.pis_nit)}${campo('CTPS',c.ctps)}${campo('Banco',c.banco)}${campo('Chave Pix',c.chave_pix)}${campo('Como chegou',[c.origem_cliente,c.indicado_por].filter(Boolean).join(': '))}${campo('Endereço',c.endereco)}${campo('Cidade',c.cidade)}${campo('Observações',c.obs)}${campo('Monitorar publicações',c.monitorar_djen?'Sim, busca diária no DJEN pelo nome':'')}${precisaRep(c)?campoH((c.tipo||'PF')==='PJ'?'Representante (assina)':'Representante legal', c.representante_id?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.representante_id}')">${esc(nomeCli(c.representante_id))}</a> · ${esc(c.representante_qualidade||'')}`:'<span class="neg">não informado</span>'):''}${S.clientes.some(x=>x.representante_id===c.id)?campoH('Representa',S.clientes.filter(x=>x.representante_id===c.id).map(x=>`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${x.id}')">${esc(x.nome)}</a>`).join(', ')):''}
       ${!c.cpf && !c.documento?'<p class="muted">Cadastro incompleto: preencha CPF, RG e endereço para gerar documentos.</p>':''}</div>
     <div>
       <div class="card"><h3>Processos (${P.length})</h3>${P.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><span class="grow"><b>${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(p.numero||'sem número')}${p.comarca?' · '+esc(p.comarca):''}</span></span>${pillStatus(p.status)}</div>`).join('')||'<div class="empty">Nenhum processo.</div>'}</div>
@@ -251,17 +255,36 @@ window.formCliente = (id, aoSalvar) => {
     <div class="s3" id="kDocSt" style="align-self:end;margin-bottom:14px;font-size:13px"></div>
     <label class="f"><span>Tipo</span><select id="kTipo"><option value="PF">Pessoa física</option><option value="PJ">Pessoa jurídica</option></select></label>
     <label class="f"><span>Gênero (para os documentos)</span><select id="kGen"><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option></select></label>
-    <label class="f s2"><span>Nome completo</span><input id="kNome" value="${esc(c.nome)}"></label>
+    <label class="f s2"><span>Nome completo</span><input id="kNome" value="${esc(c.nome)}" style="font-weight:700;font-size:15px"></label>
+    <label class="f"><span>Apelido / como é conhecido</span><input id="kApel" value="${esc(c.apelido||'')}"></label>
     <label class="f"><span>Nascimento</span><input id="kNasc" type="date" value="${c.nascimento||''}"></label>
+    <label class="f kPF"><span>Naturalidade (cidade / UF)</span><div style="display:flex;gap:6px"><input id="kNat" value="${esc(c.naturalidade||'')}" placeholder="Ex.: Diamantina" style="flex:1;min-width:0"><select id="kNatUf" style="width:72px;flex:none" title="UF"><option value="">UF</option>${UFS.map(u=>`<option ${(c.naturalidade_uf||'')===u?'selected':''}>${u}</option>`).join('')}</select></div></label>
+    <label class="f s2 kPF"><span>Nome da mãe</span><input id="kMae" value="${esc(c.nome_mae||'')}"></label>
+    <label class="f s2 kPF"><span>Nome do pai</span><input id="kPai" value="${esc(c.nome_pai||'')}"></label>
     <label class="f"><span>RG</span><input id="kRg" value="${esc(c.rg||'')}"></label>
     <label class="f"><span>Órgão expedidor</span><input id="kOrg" value="${esc(c.orgao_rg||'')}" placeholder="PCMG"></label>
     <label class="f"><span>Nacionalidade</span><input id="kNac" value="${esc(c.nacionalidade||'')}" list="dlNac"><datalist id="dlNac"><option value="brasileiro"><option value="brasileira"></datalist></label>
-    <label class="f"><span>Estado civil</span><input id="kEc" value="${esc(c.estado_civil||'')}" list="dlEc"><datalist id="dlEc">${ESTADOS_CIVIS.map(e=>`<option value="${e}">`).join('')}</datalist></label>
+    <label class="f"><span>Estado civil</span><select id="kEc"><option value="">—</option>${(ESTADOS_CIVIS.includes(c.estado_civil||'')||!c.estado_civil?ESTADOS_CIVIS:[c.estado_civil,...ESTADOS_CIVIS]).map(e=>`<option ${(c.estado_civil||'')===e?'selected':''}>${esc(e)}</option>`).join('')}</select></label>
+    <label class="f s2 kPF kCas"><span>Cônjuge / companheiro(a) cadastrado</span><select id="kConj"><option value="">— nenhum ou não cadastrado —</option>${S.clientes.filter(x=>x.id!==id && (x.tipo||'PF')==='PF').sort((a,b)=>a.nome.localeCompare(b.nome)).map(x=>`<option value="${x.id}" ${c.conjuge_id===x.id?'selected':''}>${esc(x.nome)}</option>`).join('')}</select></label>
+    <label class="f s2 kPF kCas"><span>ou nome do cônjuge (se não for cliente)</span><input id="kConjNome" value="${esc(c.conjuge_nome||'')}"></label>
+    <label class="f s2 kPF kCas"><span>Regime de bens</span><input id="kRegime" list="dlRegime" value="${esc(c.regime_bens||'')}"><datalist id="dlRegime">${REGIMES_BENS.map(r=>`<option value="${r}">`).join('')}</datalist></label>
+    <label class="f kPF kCas"><span>Data do casamento / união</span><input id="kDtCas" type="date" value="${c.data_casamento||''}"></label>
     <label class="f s2"><span>Profissão</span><input id="kProf" value="${esc(c.profissao||'')}"></label>
-    <label class="f"><span>Telefone</span><input id="kTel" value="${esc(c.telefone||'')}"></label>
+    <label class="f"><span>Telefone principal</span><input id="kTel" value="${esc(c.telefone||'')}" style="font-weight:700"></label>
     <label class="f s2"><span>E-mail</span><input id="kEmail" value="${esc(c.email||'')}"></label>
+    <label class="f s2"><span>E-mail secundário</span><input id="kEmail2" value="${esc(c.email2||'')}"></label>
     <label class="chk" style="align-self:end;margin-bottom:14px"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
     <label class="chk" style="align-self:end;margin-bottom:14px" title="Busca diariamente no DJEN publicações em nome deste cliente, inclusive em processos em que você ainda não está habilitado"><input type="checkbox" id="kMon" ${c.monitorar_djen?'checked':''}> Monitorar publicações</label>
+    <div class="s4" style="margin:-4px 0 10px"><div id="kTels" style="display:grid;gap:6px"></div><button type="button" class="btn sm" id="kTelMais" style="margin-top:6px">+ outro telefone</button></div>
+    <div class="s4 muted kPF" style="font-size:12px;text-transform:uppercase;margin:6px 0 6px;border-top:1px solid var(--line);padding-top:10px">Trabalho e previdência</div>
+    <label class="f kPF"><span>PIS / NIT</span><input id="kPis" value="${esc(c.pis_nit||'')}" inputmode="numeric"></label>
+    <label class="f kPF"><span>CTPS (número e série)</span><input id="kCtps" value="${esc(c.ctps||'')}"></label>
+    <div class="s4 muted" style="font-size:12px;text-transform:uppercase;margin:6px 0 6px;border-top:1px solid var(--line);padding-top:10px">Repasses e atendimento</div>
+    <label class="f"><span>Banco</span><input id="kBanco" value="${esc(c.banco||'')}" placeholder="Ex.: Banco do Brasil"></label>
+    <label class="f"><span>Chave Pix</span><input id="kPix" value="${esc(c.chave_pix||'')}"></label>
+    <label class="f"><span>Como chegou ao escritório</span><select id="kOrigem"><option value="">—</option>${ORIGENS_CLI.map(o=>`<option ${c.origem_cliente===o?'selected':''}>${o}</option>`).join('')}</select></label>
+    <label class="f"><span>Indicado por / detalhe</span><input id="kIndic" value="${esc(c.indicado_por||'')}"></label>
+    <label class="chk s4" style="margin-bottom:10px"><input type="checkbox" id="kJG" ${c.justica_gratuita?'checked':''}> Beneficiário de justiça gratuita (lembrar da declaração de hipossuficiência)</label>
     <div class="s4 muted" style="font-size:12px;text-transform:uppercase;margin:6px 0 6px;border-top:1px solid var(--line);padding-top:10px">Endereço <span id="kCepSt" style="text-transform:none;margin-left:8px">Digite o CEP para preencher o endereço.</span></div>
     <label class="f"><span>CEP</span><input id="kCep" value="${esc(c.cep||'')}" placeholder="00000-000" inputmode="numeric"></label>
     <label class="f"><span>Tipo de logradouro</span><select id="kTipoLog"><option value="">—</option>${TIPOS_LOG.map(t=>`<option ${c.tipo_logradouro===t?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -284,7 +307,9 @@ window.formCliente = (id, aoSalvar) => {
   <div class="err" id="kErr"></div>
   <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="kDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="kOk">Salvar</button></div>`, {largo:true});
   $('#kTipo').value=c.tipo||'PF'; $('#kGen').value=c.genero||'';
-  const ajusta=()=>{ const pj=$('#kTipo').value==='PJ'; $('#kDocL').textContent = pj?'CNPJ':'CPF';
+  // cônjuge, regime e data do casamento só aparecem para casado(a) ou em união estável
+  const mostraConj=()=>{ const ok=$('#kTipo').value!=='PJ' && /casad|uni[aã]o/i.test($('#kEc').value); document.querySelectorAll('#modalBox .kCas').forEach(e=>e.classList.toggle('hidden',!ok)); };
+  const ajusta=()=>{ const pj=$('#kTipo').value==='PJ'; $('#kDocL').textContent = pj?'CNPJ':'CPF'; document.querySelectorAll('#modalBox .kPF').forEach(e=>e.classList.toggle('hidden',pj)); mostraConj();
     const idade=idadeDe($('#kNasc').value), menor=!pj && idade!==null && idade<18, inc=!pj && $('#kInc').checked;
     $('#kIncW').classList.toggle('hidden', pj || menor);
     const mostra = pj || menor || inc || !!$('#kRep').value;
@@ -323,10 +348,16 @@ window.formCliente = (id, aoSalvar) => {
     $('#kPjeLista').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>aplicar(P[+b.dataset.i])); };
   $('#kPjeBtn').onclick=()=>{ const b=$('#kPjeBox'); b.style.display=b.style.display==='none'?'':'none'; if(b.style.display==='') $('#kPjeTxt').focus(); };
   $('#kPjeTxt').addEventListener('input',pintaPje);
-  $('#kTipo').onchange=ajusta; $('#kNasc').addEventListener('change',ajusta); $('#kInc').onchange=ajusta; $('#kRep').onchange=ajusta; ajusta();
+  $('#kTipo').onchange=ajusta; $('#kEc').addEventListener('input',mostraConj); $('#kEc').addEventListener('change',mostraConj); $('#kNasc').addEventListener('change',ajusta); $('#kInc').onchange=ajusta; $('#kRep').onchange=ajusta; ajusta();
   $('#kRepNovo').onclick=()=>{ const est=coletar(); formCliente(null, novo=>{ formCliente(id, aoSalvar); setTimeout(()=>{ restaurar(est); $('#kRep').innerHTML+= ''; if(![...$('#kRep').options].some(o=>o.value===novo.id)) $('#kRep').add(new Option(novo.nome, novo.id)); $('#kRep').value=novo.id; ajusta(); },50); }); };
   $('#kGen').onchange=()=>{ const g=$('#kGen').value, n=$('#kNac'); if(/^brasileir/.test(n.value)||!n.value) n.value = g==='F'?'brasileira':g==='M'?'brasileiro':'brasileiro(a)'; };
   $('#kTel').onblur=()=>{ $('#kTel').value=mascaraTel($('#kTel').value); };
+  // telefones adicionais: um por linha, com descrição opcional (recado, WhatsApp, trabalho...)
+  const addTel=(t={})=>{ const d=document.createElement('div'); d.className='row kTelX'; d.style.gap='8px';
+    d.innerHTML=`<input class="kTelN" placeholder="Outro telefone" value="${esc(t.tel||'')}" style="width:190px;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><input class="kTelD" placeholder="Descrição (ex.: recado, WhatsApp, trabalho)" value="${esc(t.desc||'')}" style="flex:1;max-width:380px;padding:8px 10px;border:1px solid var(--line);border-radius:7px"><button type="button" class="btn sm" title="Remover">✕</button>`;
+    d.querySelector('.kTelN').onblur=e=>{ e.target.value=mascaraTel(e.target.value); }; d.querySelector('button').onclick=()=>d.remove(); $('#kTels').appendChild(d); return d; };
+  telsExtra(c).forEach(addTel);
+  $('#kTelMais').onclick=()=>addTel().querySelector('.kTelN').focus();
   const prev=()=>{ $('#kEndPrev').textContent = 'Nos documentos: ' + (montarEndereco(lerEnd()) || '—'); };
   ['kTipoLog','kLog','kNum','kComp','kBai','kCid','kUf','kCep'].forEach(i=>{ $('#'+i).addEventListener('input',prev); $('#'+i).addEventListener('change',prev); });
   const buscaCep=async()=>{ const d=$('#kCep').value.replace(/\D/g,''); if(d.length!==8) return; $('#kCep').value=d.slice(0,5)+'-'+d.slice(5); $('#kCepSt').textContent='Buscando CEP...';
@@ -372,7 +403,8 @@ window.formCliente = (id, aoSalvar) => {
   function restaurar(o){ Object.entries(o).forEach(([k,v])=>{ const e=document.getElementById(k); if(!e) return; if(e.type==='checkbox') e.checked=v; else e.value=v; }); }
   $('#kOk').onclick = async () => {
     const row={representante_id:$('#kRep').value||null, representante_qualidade:$('#kRepQ').value.trim()||null, incapaz:$('#kTipo').value==='PF' && $('#kInc').checked, tipo:$('#kTipo').value,genero:$('#kGen').value||null,nome:$('#kNome').value.trim(),documento:mascaraDoc($('#kDoc').value.trim())||null,nascimento:$('#kNasc').value||null,rg:$('#kRg').value.trim()||null,orgao_rg:$('#kOrg').value.trim()||null,
-      nacionalidade:$('#kNac').value.trim()||null,estado_civil:$('#kEc').value.trim()||null,profissao:$('#kProf').value.trim()||null,telefone:mascaraTel($('#kTel').value.trim())||null,email:$('#kEmail').value.trim()||null,
+      apelido:$('#kApel').value.trim()||null,email2:$('#kEmail2').value.trim()||null,conjuge_id:$('#kTipo').value==='PF'?($('#kConj').value||null):null,conjuge_nome:$('#kConjNome').value.trim()||null,regime_bens:$('#kRegime').value.trim()||null,data_casamento:$('#kDtCas').value||null,pis_nit:$('#kPis').value.trim()||null,ctps:$('#kCtps').value.trim()||null,banco:$('#kBanco').value.trim()||null,chave_pix:$('#kPix').value.trim()||null,origem_cliente:$('#kOrigem').value||null,indicado_por:$('#kIndic').value.trim()||null,justica_gratuita:$('#kJG').checked,
+      nacionalidade:$('#kNac').value.trim()||null,naturalidade:$('#kNat').value.trim()||null,naturalidade_uf:$('#kNatUf').value||null,nome_mae:$('#kMae').value.trim()||null,nome_pai:$('#kPai').value.trim()||null,estado_civil:$('#kEc').value.trim()||null,profissao:$('#kProf').value.trim()||null,telefone:mascaraTel($('#kTel').value.trim())||null,telefones_extra:[...document.querySelectorAll('#kTels .kTelX')].map(d=>({tel:mascaraTel(d.querySelector('.kTelN').value.trim()),desc:d.querySelector('.kTelD').value.trim()})).filter(t=>t.tel),email:$('#kEmail').value.trim()||null,
       ...lerEnd(), ativo:$('#kAtivo').checked,monitorar_djen:$('#kMon').checked,obs:$('#kObs').value.trim()||null};
     row.endereco = montarEndereco(row) || (c.endereco && !row.logradouro ? c.endereco : null);
     if(!row.nome){ $('#kErr').textContent='Informe o nome.'; return; }
