@@ -76,12 +76,12 @@ window.formLanc = (id, pre={}) => {
     $('#lNat').onchange=()=>{ const k=$('#lNat').value; sucFav(); if(!k) return; const alvo=catsE('receita').find(c=>c.nome.toLowerCase().includes(k==='exito'?'êxito':k==='sucumbencia'?'sucumbência':k==='consulta'?'consulta':'contratu')); if(alvo) $('#lCat').value=alvo.id; };
     if(pre.reembolsavel){ setTimeout(()=>{ const a=catsE('despesa').find(c=>/custas/i.test(c.nome)); if(a) $('#lCat').value=a.id; }); }
     if(pre.natureza_honorario) setTimeout(()=>$('#lNat').onchange());
-    // nota emitida pelo sistema: baixar o DANFSe
+    // nota emitida pelo sistema: baixar o DANFSe ou cancelar
     if(isEsc && l.id && l.tipo==='receita' && ehDono()) nfseDoLanc(l.id).then(e=>{ const w=$('#wNfSis'); if(!e||!w) return;
       const canc=e.cancel_status==='cancelada';
       w.innerHTML=`NFS-e nº <b>${esc(e.numero||'')}</b> ${canc?'<span class="pill late">cancelada</span>':'emitida pelo sistema'}${e.ambiente==='restrita'?' <span class="pill neu">teste</span>':''}
         ${['solicitado','enviado'].includes(e.cancel_status)?' <span class="muted">· cancelamento em andamento</span>':''}${e.cancel_status==='erro'?` <span class="neg" title="${esc(e.cancel_erro||'')}">· cancelamento recusado</span>`:''}
-        <span style="float:right"><button type="button" class="btn sm" onclick="baixarDanfse('${l.id}')">Baixar nota</button></span>`;
+        <span style="float:right"><button type="button" class="btn sm" onclick="baixarDanfse('${l.id}')">Baixar NF</button>${!canc?` <button type="button" class="btn sm danger" onclick="cancelarNfse('${l.id}')">Cancelar nota</button>`:''}</span>`;
       w.classList.remove('hidden'); });
     if(isEsc) $('#lNf').onchange=()=>{ $('#wNfNum').classList.toggle('hidden',$('#lNf').value!=='sim'); if($('#lNf').value==='sim') $('#lNfNum').focus(); };
   }
@@ -389,6 +389,31 @@ ${bloco('Informações Complementares',campo('',h(info),'w4'))}
 </body></html>`;
 }
 
+// cancelamento: o robô registra o evento e101101 na Sefin Nacional com o certificado do escritório
+window.cancelarNfse = async lid => {
+  const e=await nfseDoLanc(lid); if(!e){ toast('Não achei nota emitida pelo sistema para este lançamento.'); return; }
+  abrirModal(`<h3>Cancelar NFS-e nº ${esc(e.numero||'')}</h3>
+  <div class="card" style="margin:0 0 12px;padding:8px 12px;background:#fdecec;font-size:13px">${e.ambiente==='restrita'?'Nota de <b>teste</b> (produção restrita do governo).':'<b>Nota real.</b> O cancelamento é registrado no Emissor Nacional e não pode ser desfeito.'}</div>
+  <div class="fgrid"><label class="f s2"><span>Motivo</span><select id="ncCod"><option value="1">Erro na emissão</option><option value="2">Serviço não prestado</option><option value="9">Outros</option></select></label>
+  <label class="f s2"><span>Justificativa (mínimo 15 caracteres)</span><textarea id="ncMot" rows="3" placeholder="Ex.: Nota emitida em duplicidade por engano."></textarea></label></div>
+  <div class="err" id="ncErr"></div><div id="ncProg" class="muted" style="font-size:13px"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Voltar</button><button class="btn danger" id="ncOk">Cancelar a nota</button></div>`);
+  $('#ncOk').onclick=async()=>{
+    const motivo=$('#ncMot').value.trim(); if(motivo.length<15){ $('#ncErr').textContent='Escreva a justificativa com pelo menos 15 caracteres.'; return; }
+    $('#ncOk').disabled=true; $('#ncErr').textContent=''; $('#ncProg').textContent='Enviando o pedido de cancelamento...';
+    try{ await chamaNfse({acao:'cancelar',lancamento_id:lid,codigo:Number($('#ncCod').value),motivo}); }
+    catch(err){ $('#ncErr').textContent=err.message; $('#ncProg').textContent=''; $('#ncOk').disabled=false; return; }
+    const t0=Date.now();
+    while(Date.now()-t0<180000){
+      await new Promise(ok=>setTimeout(ok,4000)); if(!$('#ncProg')) return;
+      $('#ncProg').textContent=`Cancelando... ${Math.round((Date.now()-t0)/1000)}s`;
+      const {data:x}=await sb.from('nfse_emissoes').select('cancel_status,cancel_erro').eq('id',e.id).maybeSingle();
+      if(x?.cancel_status==='cancelada'){ const l=byId(S.lanc,lid); if(l) Object.assign(l,{nf_emitida:false,nf_numero:null}); fecharModal(); toast(`NFS-e nº ${e.numero} cancelada.`); render(); return; }
+      if(x?.cancel_status==='erro'){ $('#ncErr').textContent='O cancelamento foi recusado: '+(x.cancel_erro||'erro sem descrição'); $('#ncProg').textContent=''; $('#ncOk').disabled=false; return; }
+    }
+    $('#ncProg').textContent='O robô ainda não respondeu. Confira mais tarde no lançamento.';
+  };
+};
 window.emitirNfse = id => {
   const l=byId(S.lanc,id); if(!l) return; const c=byId(S.clientes,l.cliente_id);
   if(!ehDono()){ toast('Só o titular do escritório emite nota fiscal.'); return; }
