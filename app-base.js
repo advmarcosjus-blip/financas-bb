@@ -213,7 +213,10 @@ async function carregar(){
 const REC_HORIZ=12;
 const renovar = l => l.tipo==='despesa' && !l.recorrente && l.total_parcelas>1 && l.parcela===l.total_parcelas && /assinatura/i.test(byId(S.categorias,l.categoria_id)?.nome||'');
 const pilPrev = l => l.previsto && !l.pago ? ` <a class="pill ${l.data<=hoje()?'late':''}" style="font-size:11px;padding:1px 7px;cursor:pointer;text-decoration:none" title="Cobrança fixa no cartão ainda não confirmada: não ocupa o limite. Clique para confirmar." onclick="event.stopPropagation();confirmarCobranca('${l.id}')">${l.data<=hoje()?'⚠ confirmar cobrança':'previsto · confirmar'}</a>` : '';
-const sufParc = l => pilPrev(l) + (renovar(l)?` <span class="pill" style="font-size:11px;padding:1px 7px;background:#fde2e2;color:#b42318;font-weight:700" title="Última parcela da assinatura">RENOVAR</span>`:'') + (l.recorrente ? ` <span class="pill" style="font-size:11px;padding:1px 7px" title="Fixo mensal sem prazo, até cancelar">↻ mensal</span>` : l.total_parcelas>1 ? ` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>` : '');
+// receita declarada já recebida e sem nota fiscal emitida
+const nfPendente = l => l.tipo==='receita' && l.escopo==='escritorio' && !!l.declarado && !!l.pago && !l.nf_emitida;
+const pilNf = l => nfPendente(l) ? ` <span class="pill" style="font-size:11px;padding:1px 7px;background:#fff4e0;color:#9a5b00;font-weight:700" title="Receita declarada recebida sem nota fiscal. Para registrar a NF, edite o lançamento.">NF pendente</span>` : '';
+const sufParc = l => pilNf(l) + pilPrev(l) + (renovar(l)?` <span class="pill" style="font-size:11px;padding:1px 7px;background:#fde2e2;color:#b42318;font-weight:700" title="Última parcela da assinatura">RENOVAR</span>`:'') + (l.recorrente ? ` <span class="pill" style="font-size:11px;padding:1px 7px" title="Fixo mensal sem prazo, até cancelar">↻ mensal</span>` : l.total_parcelas>1 ? ` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>` : '');
 async function estenderRecorrentes(){
   const grupos={}; S.lanc.filter(l=>l.recorrente&&l.grupo_id).forEach(l=>(grupos[l.grupo_id]=grupos[l.grupo_id]||[]).push(l));
   const lim=addMeses(hoje(),REC_HORIZ), rows=[];
