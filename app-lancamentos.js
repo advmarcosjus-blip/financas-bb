@@ -254,7 +254,7 @@ window.baixar = id => {
   <label class="f"><span>Data</span><input id="bxD" type="date" value="${hoje()}"></label>
   <label class="f"><span>Conta</span><select id="bxC">${contas.map(c=>`<option value="${c.id}" ${c.id===l.conta_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label></div>
   ${perguntaNf?`<div class="card" style="margin:4px 0 12px;padding:10px 14px;background:#fff8ec"><b>Receita declarada: a nota fiscal foi emitida?</b>
-    <div class="row" style="gap:16px;margin-top:6px"><label class="chk" style="margin:0"><input type="radio" name="bxNf" value="sim"> Sim</label><label class="chk" style="margin:0"><input type="radio" name="bxNf" value="nao"> Não, vou emitir depois</label></div>
+    <div class="row" style="gap:16px;margin-top:6px"><label class="chk" style="margin:0"><input type="radio" name="bxNf" value="sim"> Sim</label><label class="chk" style="margin:0"><input type="radio" name="bxNf" value="nao"> Não, vou emitir depois</label>${ehDono()?'<label class="chk" style="margin:0"><input type="radio" name="bxNf" value="sistema"> Emitir agora pelo sistema</label>':''}</div>
     <label class="f hidden" id="bxNfNumW" style="margin:8px 0 0"><span>Nº da nota fiscal</span><input id="bxNfNum" placeholder="Ex.: 000123"></label>
     <div class="muted hidden" id="bxNfPend" style="font-size:12.5px;margin-top:6px">A receita fica com a tarja "NF pendente" até você informar a nota (editando o lançamento).</div></div>`:(rec&&l.declarado&&l.nf_emitida?`<p class="muted" style="font-size:12.5px">Nota fiscal já emitida${l.nf_numero?': nº '+esc(l.nf_numero):''}.</p>`:'')}
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="bxOk">Confirmar</button></div>`);
@@ -268,7 +268,7 @@ window.baixar = id => {
     if(Math.abs(d)<0.005){ el.innerHTML='<span class="muted">Mesmo valor previsto.</span>'; return; }
     el.innerHTML = d>0 ? `<span class="pill late">Acréscimo de ${brl(d)}</span> <span class="muted">(${(d/prev*100).toFixed(2).replace('.',',')}% sobre o previsto: juros, multa ou correção)</span>`
                        : `<span class="pill ok">${brl(-d)} a menos</span> <span class="muted">(${(-d/prev*100).toFixed(2).replace('.',',')}% do previsto)</span>`; };
-  document.querySelectorAll('input[name=bxNf]').forEach(r=>r.onchange=()=>{ const s=r.value==='sim'; $('#bxNfNumW').classList.toggle('hidden',!s); $('#bxNfPend').classList.toggle('hidden',s); if(s) $('#bxNfNum').focus(); });
+  document.querySelectorAll('input[name=bxNf]').forEach(r=>r.onchange=()=>{ const s=r.value==='sim'; $('#bxNfNumW').classList.toggle('hidden',!s); $('#bxNfPend').classList.toggle('hidden',r.value!=='nao'); if(s) $('#bxNfNum').focus(); });
   // resposta da NF: {nf_emitida, nf_numero} ou null se ainda não respondeu
   const nfResp = () => { if(!perguntaNf) return {}; const r=document.querySelector('input[name=bxNf]:checked'); if(!r) return null;
     if(r.value==='sim'){ const n=$('#bxNfNum').value.trim(); return n?{nf_emitida:true,nf_numero:n}:null; } return {nf_emitida:false,nf_numero:null}; };
@@ -277,6 +277,7 @@ window.baixar = id => {
     const v=Number($('#bxV').value), d=$('#bxD').value, c=$('#bxC').value||l.conta_id;
     if(!(v>0)){ toast('Valor inválido.'); return; }
     if(!dataValida(d)){ toast('Data inválida.'); return; }
+    const nfSistema=document.querySelector('input[name=bxNf]:checked')?.value==='sistema';
     const nf=nfResp(); if(nf===null){ toast(document.querySelector('input[name=bxNf]:checked')?'Informe o número da nota fiscal.':'Responda se a nota fiscal foi emitida.'); return; }
     if(ant()){
       if(v>totSerie+0.004){ toast('O líquido não pode ser maior que o total das parcelas.'); return; }
@@ -300,6 +301,48 @@ window.baixar = id => {
     if(l.reembolso_de && !parcial){ const dsp=byId(S.lanc,l.reembolso_de); await q(sb.from('lancamentos').update({reembolsado:true}).eq('id',l.reembolso_de)); if(dsp) dsp.reembolsado=true; }
     if(parcial && resto>0.004){ const {id:_,created_at,user_id,...rest}=l; const novo={...rest,valor:resto,valor_original:null,pago:false,data_pagamento:null,descricao:l.descricao.replace(/ \(saldo\)$/,'')+' (saldo)'}; const ins=await q(sb.from('lancamentos').insert(novo).select()); S.lanc=ins.concat(S.lanc); }
     fecharModal(); toast('Baixa registrada.'); render();
+    if(nfSistema) setTimeout(()=>emitirNfse(id),300);
+  };
+};
+
+/* ---------- NFS-e: emissão pelo sistema (o robô do GitHub emite com o certificado A1) ---------- */
+window.emitirNfse = id => {
+  const l=byId(S.lanc,id); if(!l) return; const c=byId(S.clientes,l.cliente_id);
+  if(!ehDono()){ toast('Só o titular do escritório emite nota fiscal.'); return; }
+  if(l.nf_emitida){ toast('Este lançamento já tem nota fiscal'+(l.nf_numero?' (nº '+l.nf_numero+')':'')+'.'); return; }
+  const doc=String(c?.documento||'').replace(/\D/g,'');
+  const desc='Prestação de serviços advocatícios.'+(l.numero_contrato?' Contrato n.º '+l.numero_contrato+'.':'');
+  abrirModal(`<h3>Emitir NFS-e</h3>
+  <div class="card" style="margin:0 0 12px;padding:8px 12px;background:${AMB_TESTE?'#fff4e0':'#eaf6ee'};font-size:13px">${AMB_TESTE?'<b>Ambiente de teste:</b> a nota vai para a produção restrita do governo e <b>não tem valor fiscal</b>.':'<b>Nota real:</b> será emitida no Emissor Nacional em nome do escritório.'}</div>
+  <div class="fgrid">
+    <div class="s2" style="margin-bottom:10px"><span class="muted" style="font-size:12.5px">Tomador</span><br>${c?`<b>${esc(c.nome)}</b> · ${esc(mascaraDoc(doc))}`:'<span class="neg">Lançamento sem cliente vinculado</span>'}${c&&![11,14].includes(doc.length)?' <span class="pill late">sem CPF/CNPJ válido</span>':''}</div>
+    <label class="f"><span>Valor do serviço</span><input value="${brl(l.valor)}" disabled style="background:#f4f5f7"></label>
+    <label class="f"><span>Competência</span><input id="nfComp" type="date" value="${l.data_pagamento||hoje()}"></label>
+    <label class="f s2"><span>Descrição do serviço</span><textarea id="nfDesc" rows="3">${esc(desc)}</textarea></label>
+    <div class="s2 muted" style="font-size:12.5px;margin-bottom:8px">Serviço 17.14.01 (Advocacia) · Turmalina/MG · ISS não retido · Simples Nacional</div>
+  </div><div class="err" id="nfErr"></div><div id="nfProg" class="muted" style="font-size:13px"></div>
+  <div class="modal-actions"><button class="btn" id="nfCanc" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="nfOk">Emitir NFS-e</button></div>`);
+  $('#nfOk').onclick=async()=>{
+    if(!c || ![11,14].includes(doc.length)){ $('#nfErr').textContent='Cadastre o cliente com CPF/CNPJ válido antes de emitir.'; return; }
+    const d=$('#nfDesc').value.trim(); if(!d){ $('#nfErr').textContent='Informe a descrição.'; return; }
+    $('#nfOk').disabled=true; $('#nfErr').textContent=''; $('#nfProg').textContent='Enviando para o robô emissor...';
+    let r;
+    try{ const { data:{session} } = await sb.auth.getSession();
+      const resp=await fetch(SUPABASE_URL+'/functions/v1/nfse',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT,'x-user-token':session.access_token},
+        body:JSON.stringify({acao:'emitir',lancamento_id:l.id,descricao:d,competencia:$('#nfComp').value})});
+      r=await resp.json().catch(()=>({})); if(!resp.ok) throw new Error(r.erro||('erro '+resp.status));
+    }catch(e){ $('#nfErr').textContent=e.message; $('#nfProg').textContent=''; $('#nfOk').disabled=false; return; }
+    // o robô leva em torno de 30 a 60 segundos; acompanha pelo registro da emissão
+    const t0=Date.now();
+    while(Date.now()-t0<180000){
+      await new Promise(ok=>setTimeout(ok,4000));
+      if(!$('#nfProg')) return; // modal fechado: o resultado aparece ao recarregar
+      $('#nfProg').textContent=`Emitindo... ${Math.round((Date.now()-t0)/1000)}s (costuma levar menos de 1 minuto)`;
+      const {data:e}=await sb.from('nfse_emissoes').select('status,numero,erro').eq('id',r.id).maybeSingle();
+      if(e?.status==='emitida'){ Object.assign(l,{nf_emitida:true,nf_numero:e.numero}); fecharModal(); toast(`NFS-e nº ${e.numero} emitida${AMB_TESTE?' (teste, sem valor fiscal)':''}.`); render(); return; }
+      if(e?.status==='erro'){ $('#nfErr').textContent='A nota não foi emitida: '+(e.erro||'erro sem descrição'); $('#nfProg').textContent=''; $('#nfOk').disabled=false; $('#nfOk').textContent='Tentar de novo'; return; }
+    }
+    $('#nfProg').textContent='O robô ainda não respondeu. Feche esta janela e confira mais tarde: quando a nota sair, a tarja "NF pendente" some.';
   };
 };
 
