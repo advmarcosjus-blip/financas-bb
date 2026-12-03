@@ -1636,8 +1636,9 @@ window.buscarPublicacoes = async (silencioso=false, per=null) => {
   const ult = lerPref('djen_ultima_busca');
   // período escolhido na tela; sem ele, continua de onde parou
   const ini = per?.de || (ult ? addDias(ult,-2) : addDias(hoje(),-10)), fim = per?.ate || hoje();
+  const esc = per?.escopo || null; // busca manual: só a aba aberta (minha / outro / cliente)
   let novos=0, erros=[];
-  for(const o of fontesDjen()){
+  for(const o of fontesDjen().filter(o=>!esc || (esc==='minha'&&o.meu) || (esc==='outro'&&!o.meu))){
     let pagina=1, total=Infinity;
     while((pagina-1)*100 < total && pagina<=10){
       let j; try{ const r=await fetch(`${DJEN_API}?${o.f}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push(o.rot+': '+e.message); break; }
@@ -1661,7 +1662,7 @@ window.buscarPublicacoes = async (silencioso=false, per=null) => {
   }
   // clientes monitorados: busca pelo nome da parte, sem lançar prazo
   const normN=t=>(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
-  const monit = S.processos.filter(p=>p.monitorar_djen && digNum(p.numero).length===20).map(p=>({id:p.cliente_id, nome:nomeCliPuro(p.cliente_id), f:'numeroProcesso='+digNum(p.numero), rot:'processo '+p.numero, proc:p}))
+  const monit = esc && esc!=='cliente' ? [] : S.processos.filter(p=>p.monitorar_djen && digNum(p.numero).length===20).map(p=>({id:p.cliente_id, nome:nomeCliPuro(p.cliente_id), f:'numeroProcesso='+digNum(p.numero), rot:'processo '+p.numero, proc:p}))
     .concat(S.clientes.filter(x=>x.monitorar_djen).map(c=>({id:c.id, nome:c.nome, f:'nomeParte='+encodeURIComponent(c.nome), rot:'cliente: '+c.nome, proc:null})));
   for(const c of monit){
     let pagina=1, total=Infinity;
@@ -1740,7 +1741,7 @@ VIEWS.p_publicacoes = () => {
     <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
     <span class="muted" style="font-size:12.5px">${P.length} publicação(ões)</span>
     <span class="grow"></span><span class="muted" style="font-size:12.5px">Última busca: ${isoBr(lerPref('djen_ultima_busca'))||'nunca'} · OAB ${oabsMonitoradas().map(o=>o.num+'/'+o.uf).join(', ')} e nome ${nomesMonitorados().join(', ')}</span>
-    ${ehDono()?`<button class="btn" onclick="formOabs()">Monitoramento</button>`:''}<span class="muted" style="font-size:12.5px" title="Opcional. Sem datas, busca desde a última busca até hoje.">Período</span><input type="date" id="pbDe" value="${PUBF.bDe||''}" title="De (opcional)" style="max-width:140px"><span class="muted">a</span><input type="date" id="pbAte" value="${PUBF.bAte||''}" title="Até (opcional)" style="max-width:140px"><button class="btn pri" id="pbBuscar">Buscar agora</button></div>
+    ${ehDono()?`<button class="btn" onclick="formOabs()">Monitoramento</button>`:''}<span class="muted" style="font-size:12.5px" title="Opcional. Sem datas, busca desde a última busca até hoje. A busca vale só para a aba aberta.">Período</span><input type="date" id="pbDe" value="${PUBF.bDe||''}" title="De (opcional)" style="max-width:140px"><span class="muted">a</span><input type="date" id="pbAte" value="${PUBF.bAte||''}" title="Até (opcional)" style="max-width:140px"><button class="btn pri" id="pbBuscar" title="Busca só na aba aberta">Buscar agora${PUBF.origem==='cliente'?' (monitorados)':PUBF.origem==='outro'?' (outros advogados)':' (minhas)'}</button></div>
   ${caixaFiltros('pub', avancados, ativos)}
   ${P.map(cardPub).join('') || `<div class="card empty">${PUBF.status==='nova'&&!ativos?'Nenhuma publicação nova. Clique em "Buscar agora".':'Nenhuma publicação com esses filtros.'}</div>`}`;
   $('#pbDe').onchange=()=>PUBF.bDe=$('#pbDe').value; $('#pbAte').onchange=()=>PUBF.bAte=$('#pbAte').value;
@@ -1748,7 +1749,7 @@ VIEWS.p_publicacoes = () => {
     if((de&&!ate)||(!de&&ate)){ toast('Preencha as duas datas do período, ou deixe as duas em branco.'); return; }
     if(de&&ate&&de>ate){ toast('A data inicial é depois da final.'); return; }
     if(de&&ate&&(new Date(ate)-new Date(de))/86400000>92){ toast('Período máximo de 3 meses por busca.'); return; }
-    $('#pbBuscar').disabled=true; $('#pbBuscar').textContent='Buscando...'; try{ await buscarPublicacoes(false, de&&ate?{de,ate}:null); }finally{ VIEWS.p_publicacoes(); } };
+    $('#pbBuscar').disabled=true; $('#pbBuscar').textContent='Buscando...'; try{ await buscarPublicacoes(false, {de:de||null, ate:ate||null, escopo:PUBF.origem||'minha'}); }finally{ VIEWS.p_publicacoes(); } };
   let t; $('#pbB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ PUBF.busca=$('#pbB').value; VIEWS.p_publicacoes(); const x=$('#pbB'); x.focus(); x.setSelectionRange(x.value.length,x.value.length); },300); };
 };
 function cardPub(x){
