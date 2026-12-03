@@ -33,7 +33,7 @@ const ESTADOS_CIVIS = ['solteiro(a)','casado(a)','divorciado(a)','viúvo(a)','se
 const LINK_SISTEMA = {eproc:'https://eproc1g.tjmg.jus.br/eproc/', PJe:'https://pje.tjmg.jus.br/pje/login.seam', 'PJe-JT':'https://pje.trt3.jus.br/primeirograu/login.seam', SEEU:'https://seeu.pje.jus.br/seeu/'};
 
 Object.assign(S, {publicacoes:[], andamentos:[], eventos:[], modelos:[], contratos:[], procAtual:null, cliAtual:null, procAba:'dados'});
-const PF = {busca:'', status:'ativos', comarca:'', sistema:'', etiqueta:''};
+const PF = {busca:'', status:'', comarca:'', sistema:'', etiqueta:''};
 const CF = {busca:'', ativo:'1'};
 const AG = {tipo:'', concluidos:false};
 
@@ -266,7 +266,7 @@ VIEWS.p_clientes = () => {
     else if(CF.rep==='com') C=C.filter(c=>precisaRep(c));
     if(CF.aniv==='mes') C=C.filter(c=>c.nascimento && c.nascimento.slice(5,7)===h.slice(5,7));
     else if(CF.aniv==='prox') C=C.filter(c=>{ if(!c.nascimento) return false; for(let i=0;i<=15;i++){ if(addDias(h,i).slice(5)===c.nascimento.slice(5)) return true; } return false; });
-    if(b) C=C.filter(c=>(nomeCliExib(c)+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||'')).toLowerCase().includes(b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
+    if(b) C=C.filter(c=>(nomeCliExib(c)+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||'')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(b.normalize('NFD').replace(/[\u0300-\u036f]/g,'')) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
     C.sort(CF.ordem==='recentes'?(a,b)=>(b.created_at||'').localeCompare(a.created_at||''):CF.ordem==='procs'?(a,b)=>procsDoCli(b.id).length-procsDoCli(a.id).length:(a,b)=>a.nome.localeCompare(b.nome));
     $('#cfN').textContent=C.length+' cliente(s)'; CLI_FILTRADOS=C;
     $('#cfBody').innerHTML = C.map(c=>{ const aR=aRec(c).reduce((s,l)=>s+Number(l.valor),0);
@@ -588,7 +588,7 @@ window.formCliente = (id, aoSalvar) => {
 /* =====================================================================
    PROCESSOS
    ===================================================================== */
-const PF0 = () => ({busca:'', status:'ativos', comarca:'', sistema:'', etqs:[], cliente:'', polo:'', tribunal:'', sigilo:'', distDe:'', distAte:'', semAnd:'', prazo:'', numero:'', ordem:'dist_desc'});
+const PF0 = () => ({busca:'', status:'', comarca:'', sistema:'', etqs:[], cliente:'', polo:'', tribunal:'', sigilo:'', distDe:'', distAte:'', semAnd:'', prazo:'', numero:'', ordem:'dist_desc'});
 Object.assign(PF, PF0());
 function nAtivosPF(){ const P=PF0(); return Object.keys(P).filter(k=>!['busca','ordem'].includes(k) && JSON.stringify(PF[k])!==JSON.stringify(P[k])).length; }
 VIEWS.p_processos = () => {
@@ -618,7 +618,7 @@ VIEWS.p_processos = () => {
     <button class="btn" id="pfLimpa">Limpar filtros</button></div></div>`, nAtivosPF())}
   <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>Processo</th><th>Cliente</th><th>Comarca / juízo</th><th>Sistema</th><th>Último andamento</th><th>Situação</th></tr></thead><tbody id="pfBody"></tbody></table></div></div>`;
   const pintar=()=>{
-    const b=PF.busca.toLowerCase().trim(), bd=b.replace(/\D/g,''), h=hoje();
+    const sa=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); const b=sa(PF.busca).trim(), bd=b.replace(/\D/g,''), h=hoje();
     let P=S.processos.slice();
     if(PF.status==='ativos') P=P.filter(procAtivo); else if(PF.status) P=P.filter(p=>p.status===PF.status);
     if(PF.cliente) P=P.filter(p=>p.cliente_id===PF.cliente);
@@ -634,7 +634,7 @@ VIEWS.p_processos = () => {
     if(PF.semAnd) P=P.filter(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return diasEntre(ref,h)>=Number(PF.semAnd); });
     if(PF.prazo){ const ev=pid=>S.eventos.filter(e=>!e.concluido&&e.processo_id===pid);
       P=P.filter(p=> PF.prazo==='pend'?ev(p.id).length : PF.prazo==='atras'?ev(p.id).some(e=>e.data<h) : !ev(p.id).length); }
-    if(b) P=P.filter(p=>((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||'')).toLowerCase().includes(b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
+    if(b) P=P.filter(p=>sa((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||'')).includes(b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
     const dt=p=>p.distribuicao||p.created_at.slice(0,10), ua=p=>ultimoAnd(p.id)?.data||'';
     P.sort(PF.ordem==='dist'?(a,b)=>dt(a).localeCompare(dt(b)):PF.ordem==='and'?(a,b)=>ua(b).localeCompare(ua(a)):PF.ordem==='cliente'?(a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)):PF.ordem==='numero'?(a,b)=>(a.numero||'~').localeCompare(b.numero||'~'):(a,b)=>dt(b).localeCompare(dt(a)));
     $('#pfN').textContent=P.length+' processo(s)'; PROC_FILTRADOS=P;
