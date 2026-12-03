@@ -114,6 +114,35 @@ def assinar(raiz, id_dps, chave, cert):
     return etree.tostring(assinado, encoding="utf-8", xml_declaration=True)
 
 
+def assinar_evento(raiz, id_ref, chave, cert):
+    """Assinatura XMLDSig enveloped com rsa-sha1 e C14N 1.0 (padrão aceito pela Sefin nos eventos)."""
+    import hashlib
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+    DS = "http://www.w3.org/2000/09/xmldsig#"
+    C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
+    # c14n feita sobre cópia isolada: o lxml às vezes insere xmlns="" ao canonicalizar um nó interno
+    c14n = lambda el: etree.tostring(etree.fromstring(etree.tostring(el)), method="c14n")
+    alvo = raiz.find(f".//*[@Id='{id_ref}']")
+    digest = base64.b64encode(hashlib.sha1(c14n(alvo)).digest()).decode()
+    sig = etree.SubElement(raiz, f"{{{DS}}}Signature", nsmap={None: DS})
+    si = etree.SubElement(sig, f"{{{DS}}}SignedInfo")
+    etree.SubElement(si, f"{{{DS}}}CanonicalizationMethod", Algorithm=C14N)
+    etree.SubElement(si, f"{{{DS}}}SignatureMethod", Algorithm=DS + "rsa-sha1")
+    ref = etree.SubElement(si, f"{{{DS}}}Reference", URI="#" + id_ref)
+    trs = etree.SubElement(ref, f"{{{DS}}}Transforms")
+    etree.SubElement(trs, f"{{{DS}}}Transform", Algorithm=DS + "enveloped-signature")
+    etree.SubElement(trs, f"{{{DS}}}Transform", Algorithm=C14N)
+    etree.SubElement(ref, f"{{{DS}}}DigestMethod", Algorithm=DS + "sha1")
+    etree.SubElement(ref, f"{{{DS}}}DigestValue").text = digest
+    valor = chave.sign(c14n(si), padding.PKCS1v15(), hashes.SHA1())
+    etree.SubElement(sig, f"{{{DS}}}SignatureValue").text = base64.b64encode(valor).decode()
+    ki = etree.SubElement(sig, f"{{{DS}}}KeyInfo")
+    xd = etree.SubElement(ki, f"{{{DS}}}X509Data")
+    etree.SubElement(xd, f"{{{DS}}}X509Certificate").text = base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
+    return b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(raiz, encoding="utf-8")
+
+
 def _cliente(chave, cert, extras, d):
     cpath, kpath = os.path.join(d, "c.pem"), os.path.join(d, "k.pem")
     with open(cpath, "wb") as f:
@@ -169,6 +198,105 @@ def processar():
     txt = "; ".join(f"{e.get('Codigo') or e.get('codigo')}: {e.get('Descricao') or e.get('descricao')}" + (f" ({e.get('Complemento')})" if e.get('Complemento') else "") for e in (erros or []))
     out.update({"ok": False, "erro": txt or json.dumps(j, ensure_ascii=False)[:1500]})
     return out
+
+
+def cancelar():
+    """Registra o evento de cancelamento (e101101) da NFS-e indicada em NFSE_CHAVE."""
+    amb = env("NFSE_AMBIENTE", "restrita")
+    chave_nfse = re.sub(r"\D", "", env("NFSE_CHAVE", ""))
+    codigo = env("NFSE_CANC_CODIGO", "1")
+    motivo = (env("NFSE_CANC_MOTIVO", "") or "").strip()[:255]
+    if len(chave_nfse) != 50:
+        return {"ok": False, "erro": "Chave de acesso inválida."}
+    if codigo not in ("1", "2", "9"):
+        return {"ok": False, "erro": "Código de motivo inválido."}
+    if len(motivo) < 15:
+        return {"ok": False, "erro": "A justificativa precisa ter pelo menos 15 caracteres."}
+    chave, cert, extras, cnpj = carregar_certificado()
+    id_evt = "PRE" + chave_nfse + "101101"
+    agora = datetime.now(timezone(timedelta(hours=-3))) - timedelta(minutes=1)
+    raiz = etree.Element(f"{{{NS}}}pedRegEvento", nsmap={None: NS}, versao="1.01")
+    inf = sub(raiz, "infPedReg"); inf.set("Id", id_evt)
+    sub(inf, "tpAmb", "2" if amb == "restrita" else "1")
+    sub(inf, "verAplic", VER_APLIC)
+    sub(inf, "dhEvento", agora.strftime("%Y-%m-%dT%H:%M:%S-03:00"))
+    sub(inf, "CNPJAutor", cnpj)
+    sub(inf, "chNFSe", chave_nfse)
+    ev = sub(inf, "e101101")
+    sub(ev, "xDesc", "Cancelamento de NFS-e")
+    sub(ev, "cMotivo", codigo)
+    sub(ev, "xMotivo", motivo)
+    xml = assinar_evento(raiz, id_evt, chave, cert)
+    with tempfile.TemporaryDirectory() as d, _cliente(chave, cert, extras, d) as cli:
+        corpo = {"pedidoRegistroEventoXmlGZipB64": base64.b64encode(gzip.compress(xml)).decode()}
+        r = cli.post(URLS[amb] + "/nfse/" + chave_nfse + "/eventos", json=corpo)
+        j = _json(r)
+        if r.status_code >= 500 or (isinstance(j, dict) and "E0840" in json.dumps(j)):
+            # a Sefin às vezes registra o evento e mesmo assim responde 500: confere se o cancelamento já consta
+            try:
+                rc = cli.get(URLS[amb] + "/nfse/" + chave_nfse + "/eventos/101101/1")
+                jc = _json(rc)
+                if rc.status_code == 200 and isinstance(jc, dict) and jc.get("eventos"):
+                    return {"ok": True, "http": rc.status_code, "confirmado_por_consulta": True}
+            except Exception:
+                pass
+    if r.status_code in (200, 201) and not (isinstance(j, dict) and (j.get("erro") or j.get("erros"))):
+        return {"ok": True, "http": r.status_code}
+    erros = (j.get("erros") or j.get("erro")) if isinstance(j, dict) else None
+    if isinstance(erros, list):
+        txt = "; ".join(f"{e.get('Codigo') or e.get('codigo')}: {e.get('Descricao') or e.get('descricao')}" + (f" ({e.get('Complemento') or e.get('complemento')})" if (e.get('Complemento') or e.get('complemento')) else "") for e in erros)
+    else:
+        txt = ""
+    if not txt:
+        txt = f"HTTP {r.status_code}: " + json.dumps(j, ensure_ascii=False)[:1500]
+    return {"ok": False, "http": r.status_code, "erro": txt}
+
+
+ADN = {"restrita": "https://adn.producaorestrita.nfse.gov.br/contribuintes",
+       "producao": "https://adn.nfse.gov.br/contribuintes"}
+EVENTOS_CANCELA = ("e101101", "e105102", "e305101", "e105104")  # cancelamento, substituição, ofício, deferido
+
+
+def importar(max_paginas=40):
+    """Lê no Ambiente Nacional (ADN) todas as NFS-e e eventos do CNPJ do certificado.
+    Devolve as notas (número, chave, XML) e quais delas foram canceladas."""
+    amb = env("NFSE_AMBIENTE", "restrita")
+    chave, cert, extras, cnpj = carregar_certificado()
+    notas, canceladas, nsu, docs = {}, set(), int(env("NFSE_NSU", "0")), 0
+    with tempfile.TemporaryDirectory() as d, _cliente(chave, cert, extras, d) as cli:
+        for _ in range(max_paginas):
+            r = cli.get(f"{ADN[amb]}/DFe/{nsu}", params={"cnpjConsulta": cnpj, "lote": "true"})
+            j = _json(r)
+            lote = (j.get("LoteDFe") or j.get("loteDFe")) if isinstance(j, dict) else None
+            if r.status_code not in (200, 404) and not lote:
+                return {"ok": False, "erro": f"ADN HTTP {r.status_code}: " + json.dumps(j, ensure_ascii=False)[:800]}
+            if not lote:
+                break
+            for it in lote:
+                docs += 1
+                nsu = max(nsu, int(it.get("NSU") or it.get("nsu") or 0))
+                arq = it.get("ArquivoXml") or it.get("arquivoXml")
+                if not arq:
+                    continue
+                try:
+                    x = gzip.decompress(base64.b64decode(arq)).decode("utf-8")
+                except Exception:
+                    continue
+                m = re.search(r'<infNFSe[^>]*Id="NFS(\d{50})"', x)
+                if m and "<nNFSe>" in x:
+                    n = re.search(r"<nNFSe>(\d+)</nNFSe>", x).group(1)
+                    notas[m.group(1)] = {"chave": m.group(1), "numero": str(int(n)), "xml": x}
+                    continue
+                c = re.search(r"<chNFSe>(\d{50})</chNFSe>", x)
+                if c and any("<" + e in x for e in EVENTOS_CANCELA):
+                    canceladas.add(c.group(1))
+            st = (j.get("StatusProcessamento") or "") if isinstance(j, dict) else ""
+            if st in ("NenhumDocumentoLocalizado", "Rejeicao"):
+                break
+    for k in canceladas:
+        if k in notas:
+            notas[k]["cancelada"] = True
+    return {"ok": True, "notas": list(notas.values()), "docs": docs, "nsu": nsu}
 
 
 def main():
