@@ -1921,7 +1921,7 @@ window.baixar = id => {
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
   const prev=Number(l.valor), rec=l.tipo==='receita';
   // demais parcelas em aberto do mesmo contrato ou da mesma série (para antecipação do cartão)
-  const serie=S.lanc.filter(x=>!x.pago && x.tipo===l.tipo && ((l.contrato_id && x.contrato_id===l.contrato_id) || (l.grupo_id && x.grupo_id===l.grupo_id))).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data));
+  const serie=S.lanc.filter(x=>!x.pago && x.tipo===l.tipo && ((l.contrato_id && x.contrato_id===l.contrato_id) || (l.grupo_id && x.grupo_id===l.grupo_id)) && (!l.forma_pagamento || !x.forma_pagamento || x.forma_pagamento===l.forma_pagamento)).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data));
   // valor bruto da parcela (se uma baixa anterior alterou o valor sem quitar, volta ao original)
   const bruto=x=>Number(x.antecipacao && !x.pago && x.valor_original!=null ? x.valor_original : x.valor);
   if(!serie.length) serie.push(l);
@@ -2016,7 +2016,7 @@ function confirmar(msg, fn, rot='Excluir', cls='danger'){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=55"></script>
+<script src="processos.js?v=56"></script>
 <script src="assinaturas.js?v=4"></script>
 </body>
 </html>
