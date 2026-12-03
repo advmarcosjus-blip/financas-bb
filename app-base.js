@@ -189,6 +189,11 @@ async function iniciar(){
 }
 
 /* ================= DADOS ================= */
+// campos com lista de sugestões: ao clicar num campo já preenchido, mostra todas as opções (o valor volta se nada for escolhido)
+document.addEventListener('mousedown', e => { const i = e.target.closest && e.target.closest('input[list]'); if(!i || document.activeElement===i || !i.value) return;
+  i.dataset.antes = i.value; i.dataset.ph = i.placeholder; i.placeholder = i.value; i.value = ''; });
+document.addEventListener('focusout', e => { const i = e.target; if(!i.matches || !i.matches('input[list]') || i.dataset.antes===undefined) return;
+  if(!i.value) i.value = i.dataset.antes; i.placeholder = i.dataset.ph || ''; delete i.dataset.antes; delete i.dataset.ph; });
 async function q(p){ const r = await p; if(r.error){ toast(/clientes_documento_unico/.test(r.error.message) ? 'Já existe cliente cadastrado com este CPF/CNPJ.' : /processos_numero_unico/.test(r.error.message) ? 'Este processo já está cadastrado.' : 'Erro: '+r.error.message); throw r.error; } return r.data; }
 async function carregar(){
   const [c,cat,cl,pr,so,me,fv,la] = await Promise.all([
