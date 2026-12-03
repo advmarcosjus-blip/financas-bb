@@ -1637,7 +1637,7 @@ window.exportarRelatorio = (ctx='rel') => {
       [[],[F.longo?'Mês':'Dia','Saldo inicial','Entradas','Saídas','Saldo final']], F.linhas.map(g=>[F.longo?g.k:fdata(g.k),g.si,g.ent,g.sai,g.sf]));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(fc), 'Fluxo de caixa'); }
   const tb=ctx==='rel'&&$('#tblAgr'); if(tb) XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(tb,{raw:false}), RF.agrupar==='dre'?'DRE':'Por '+AGR[RF.agrupar].slice(0,24).replace(/[\/\\?*\[\]:]/g,'-'));
-  const rows=L.map(l=>({Data:fdata(l.data),Vencimento:fdata(l.vencimento),Pagamento:fdata(l.data_pagamento),Área:l.escopo==='pessoal'?'Pessoal':'Escritório',Tipo:l.tipo,Descrição:l.descricao+(l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:''),Favorecido:nomeFav(l.favorecido_id),Cliente:nomeCli(l.cliente_id),Processo:byId(S.processos,l.processo_id)?.numero||'',Honorário:NAT[l.natureza_honorario]||'',Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Situação:l.tipo==='transferencia'?'Transferência':statusL(l).t,'Valor previsto':l.valor_original!=null?Number(l.valor_original):'',Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),'Nº contrato':l.numero_contrato||'',Declarado:l.escopo==='escritorio'&&l.tipo==='receita'?(l.declarado?'Sim':'Não'):'','NF emitida':l.escopo==='escritorio'&&l.tipo==='receita'?(l.nf_emitida?'Sim':'Não'):'','Nº NF':l.nf_numero||'',Observações:l.obs&&!l.obs.startsWith('fatura:')?l.obs:''}));
+  const rows=L.map(l=>({Data:fdata(l.data),Vencimento:fdata(l.vencimento),Pagamento:fdata(l.data_pagamento),Área:l.escopo==='pessoal'?'Pessoal':'Escritório',Tipo:l.tipo,Descrição:l.descricao+(l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:''),Favorecido:nomeFav(l.favorecido_id),Cliente:nomeCli(l.cliente_id),Processo:byId(S.processos,l.processo_id)?.numero||'',Honorário:NAT[l.natureza_honorario]||'',Categoria:l.tipo==='transferencia'?'':nomeCat(l.categoria_id),Conta:nomeConta(l.conta_id),'Conta destino':nomeConta(l.conta_destino_id),Situação:l.tipo==='transferencia'?'Transferência':statusL(l).t,'Valor previsto':l.valor_original!=null?Number(l.valor_original):'',Valor:(l.tipo==='despesa'?-1:1)*Number(l.valor),'Forma de pagamento':l.forma_pagamento||(l.efi_charge_id?'Boleto':''),'Nº contrato':l.numero_contrato||'',Declarado:l.escopo==='escritorio'&&l.tipo==='receita'?(l.declarado?'Sim':'Não'):'','NF emitida':l.escopo==='escritorio'&&l.tipo==='receita'?(l.nf_emitida?'Sim':'Não'):'','Nº NF':l.nf_numero||'',Observações:l.obs&&!l.obs.startsWith('fatura:')?l.obs:''}));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Lançamentos');
   XLSX.writeFile(wb, `${ctx==='rel'?'relatorio':'lancamentos'}_${de}_a_${ate}.xlsx`);
 };
@@ -1699,6 +1699,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f"><span id="lContaLbl">Conta</span><select id="lConta"><option value="">—</option>${optContas(l.conta_id)}</select><small id="lLimite" class="muted hidden" style="display:block;margin-top:3px;font-size:12px"></small></label>
     <label class="f" id="wDestino"><span>Conta de destino</span><select id="lDestino"><option value="">—</option>${optTodas(l.conta_destino_id)}</select></label>
     <label class="f" id="wCat"><span>Categoria</span><select id="lCat"></select></label>
+    <label class="f" id="wForma"><span>Forma de pagamento</span><select id="lForma"><option value="">—</option>${FORMAS_PG.concat(l.forma_pagamento&&!FORMAS_PG.includes(l.forma_pagamento)?[l.forma_pagamento]:[]).map(f=>`<option ${l.forma_pagamento===f?'selected':''}>${f}</option>`).join('')}</select></label>
     <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" min="2000-01-01" max="2100-12-31" value="${l.vencimento||''}"></label>
     <label class="chk s2" id="wPago"><input type="checkbox" id="lPago" ${l.pago?'checked':''}> <span id="lPagoLbl">Já foi pago</span></label>
     ${isEsc?`
@@ -1738,6 +1739,7 @@ window.formLanc = (id, pre={}) => {
     $('#lCat').innerHTML='<option value="">Sem categoria</option>'+catsE(tipo==='transferencia'?null:tipo).map(c=>`<option value="${c.id}" ${c.id===cat?'selected':''}>${esc(c.nome)}</option>`).join('');
     if(isEsc){ $('#wNat').classList.toggle('hidden',tipo!=='receita'); if($('#lSucHint')) $('#lSucHint').classList.toggle('hidden', tipo!=='receita' || $('#lNat').value!=='sucumbencia'); $('#wReemb').classList.toggle('hidden',tipo!=='despesa'); $('#wDecl').classList.toggle('hidden',tipo!=='receita'); $('#wNf').classList.toggle('hidden',tipo!=='receita'); $('#wCtr').classList.toggle('hidden',tipo!=='receita'); $('#wNfNum').classList.toggle('hidden',tipo!=='receita'||$('#lNf').value!=='sim'); $('#wCli').classList.toggle('hidden',tr); $('#wProc').classList.toggle('hidden',tr); }
     const cartao = byId(S.contas,$('#lConta').value)?.tipo==='cartao';
+    $('#wForma').classList.toggle('hidden', tr || cartao);
     { const cc=byId(S.contas,$('#lConta').value), h=$('#lLimite'); if(cartao && !tr){ const d=limiteDisp(cc); h.textContent = d!=null ? 'Limite disponível: '+brl(d)+' de '+brl(cc.limite) : 'Cartão sem limite cadastrado'; h.classList.remove('hidden'); } else h.classList.add('hidden'); }
     if(cartao && !tr){ $('#wVenc').classList.add('hidden'); $('#wPago').classList.add('hidden'); $('#lDataLbl').textContent='Data da compra'; } else $('#lDataLbl').textContent= tr?'Data':'Data (competência)';
   };
@@ -1790,6 +1792,7 @@ window.formLanc = (id, pre={}) => {
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
       ...(isEsc?{declarado:tipo==='receita'&&$('#lDecl').value==='sim', numero_contrato:tipo==='receita'?($('#lCtr').value.trim()||null):null, nf_emitida:tipo==='receita'&&$('#lNf').value==='sim', nf_numero:tipo==='receita'&&$('#lNf').value==='sim'?($('#lNfNum').value.trim()||null):null}:{}),
+      forma_pagamento: tipo==='transferencia' ? null : ehCartao ? 'Cartão de crédito' : ($('#lForma').value||null),
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
     const modoTot = !!ed && $('#lModoEd')?.value==='total';
     if(modoTot){ const pg=S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&x.pago).reduce((s,x)=>s+Number(x.valor),0); if(valor<=pg){ $('#lErr2').textContent=`O total precisa ser maior que o já pago nesta série (${brl(pg)}).`; return; } }
@@ -1810,7 +1813,7 @@ window.formLanc = (id, pre={}) => {
       await sincReembolso(ed);
       if(ed.grupo_id && $('#lGrupo')?.checked){
         const seguintes=S.lanc.filter(x=>x.grupo_id===ed.grupo_id && x.parcela>ed.parcela);
-        const upd={descricao:desc,...(modoTot?{}:{valor}),categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario,...('numero_contrato' in base?{numero_contrato:base.numero_contrato}:{})};
+        const upd={descricao:desc,...(modoTot?{}:{valor}),categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario,forma_pagamento:base.forma_pagamento,...('numero_contrato' in base?{numero_contrato:base.numero_contrato}:{})};
         if(seguintes.length){ await q(sb.from('lancamentos').update(upd).in('id',seguintes.map(x=>x.id))); seguintes.forEach(x=>Object.assign(x,upd)); }
         // data (competência/compra) ou vencimento alterados: as parcelas seguintes acompanham, mês a mês
         if(seguintes.length && (data!==dataAnt || venc!==vencAnt)){
@@ -1985,6 +1988,8 @@ document.addEventListener('click', async e => {
   const t=setTimeout(()=>{ if(btn.dataset.busy) btn.innerHTML='Salvando…'; },250);
   try{ await f.call(btn,e); } finally { clearTimeout(t); delete btn.dataset.busy; btn.innerHTML=txt; btn.style.opacity=''; btn.style.cursor=''; }
 }, true);
+const FORMAS_PG = ['Pix','Boleto','Cartão de crédito','Cartão de débito','Transferência (TED/DOC)','Dinheiro','Cheque','Débito automático','Outro'];
+window.formaPg = t => { t=String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); if(!t) return null; if(/pix/.test(t)) return 'Pix'; if(/boleto/.test(t)) return 'Boleto'; if(/cart.*cred|credito/.test(t)) return 'Cartão de crédito'; if(/debito autom/.test(t)) return 'Débito automático'; if(/cart.*deb|debito/.test(t)) return 'Cartão de débito'; if(/cheque/.test(t)) return 'Cheque'; if(/dinheiro|especie/.test(t)) return 'Dinheiro'; if(/transf|ted|doc/.test(t)) return 'Transferência (TED/DOC)'; if(/cart/.test(t)) return 'Cartão de crédito'; return 'Outro'; };
 function abrirModal(html, opts={}){ delete $('#modalBox').dataset.tipo; modalSujo=false; $('#modalBox').classList.toggle('largo',!!opts.largo); $('#modalBox').classList.toggle('medio',!!opts.medio); $('#modalBox').innerHTML=html; $('#modal').classList.remove('hidden'); const f=$('#modalBox').querySelector('input:not([type=checkbox]),select'); if(f) setTimeout(()=>f.focus(),30); }
 window.fecharModal = () => { modalSujo=false; $('#modal').classList.add('hidden'); };
 $('#modalBox').addEventListener('input', () => { modalSujo=true; });
@@ -2011,7 +2016,7 @@ function confirmar(msg, fn, rot='Excluir', cls='danger'){
 if(SUPABASE_URL.startsWith('COLE')){ document.body.innerHTML='<div style="padding:40px;font-family:system-ui">Configure SUPABASE_URL e SUPABASE_ANON_KEY no topo do index.html.</div>'; }
 else sb.auth.getSession().then(({data})=>{ if(!data.session){ $('#login').classList.remove('hidden'); } });
 </script>
-<script src="processos.js?v=54"></script>
+<script src="processos.js?v=55"></script>
 <script src="assinaturas.js?v=4"></script>
 </body>
 </html>
