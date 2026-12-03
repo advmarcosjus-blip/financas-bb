@@ -53,6 +53,7 @@ const NAV = [
   {sep:'Escritório', only:'escritorio'},
   {id:'honorarios', t:'Honorários', only:'escritorio'},
   {id:'custas', t:'Custas reembolsáveis', only:'escritorio'},
+  {id:'notas', t:'Notas fiscais', only:'escritorio'},
   {id:'socios', t:'Divisão entre sócios', only:'escritorio'},
   {sep:'Gestão'},
   {id:'favorecidos', t:'Favorecidos'},
@@ -384,7 +385,7 @@ function render(){
   const [y,m] = S.mes.split('-').map(Number);
   $('#pLabel').textContent = MESES[m-1]+' '+y;
   { const h=$('#pHoje'); if(h){ const at=S.mes===ym(hoje()); h.style.opacity=at?'.35':''; h.title=at?'Já está no mês atual':'Voltar para o mês atual'; } }
-  $('#periodoBox').classList.toggle('hidden', !!proc || ['cadastros','clientes','metas','pendentes','custas','favorecidos'].includes(S.view) || (S.view==='relatorios' && !['mes','mesant','tri','sem','ano','12m'].includes(RF.preset)) || (S.view==='lancamentos' && !['mes','mesant','tri','sem','ano','12m'].includes(LF.preset)));
+  $('#periodoBox').classList.toggle('hidden', !!proc || ['cadastros','clientes','metas','pendentes','custas','favorecidos'].includes(S.view) || (S.view==='relatorios' && !['mes','mesant','tri','sem','ano','12m'].includes(RF.preset)) || (S.view==='lancamentos' && !['mes','mesant','tri','sem','ano','12m'].includes(LF.preset)) || (S.view==='notas' && typeof NF!=='undefined' && !['mes','mesant','tri','sem','ano','12m'].includes(NF.preset)));
   if(proc && window.botaoNovoProc) botaoNovoProc(); else { $('#btnNovo').classList.remove('hidden'); $('#btnNovo').textContent='+ Lançamento'; $('#btnNovo').onclick=()=>formLanc(); }
   destruirGraficos();
   VIEWS[S.view]();
