@@ -19,3 +19,18 @@ function processoComNumero(lista, numero, idAtual){ const d = soDigitos(numero);
   const outros = (lista || []).filter(p => p.id !== idAtual);
   const p = outros.find(x => soDigitos(String(x.numero || '').split('|')[0]) === d); if (p) return { processo: p, vinculado: false };
   const v = outros.find(x => (x.numeros_vinculados || []).some(n => soDigitos(String(n).split('|')[0]) === d)); return v ? { processo: v, vinculado: true } : null; }
+// apensamento: processos apensados a um principal (um nível só, sem cadeia)
+function apensosDe(lista, id){ return id ? (lista || []).filter(p => p.apenso_de === id && p.id !== id) : []; }
+// motivo pelo qual "id" não pode ser apensado a "principalId" ('' = pode)
+function erroApenso(lista, id, principalId){
+  if (!principalId) return '';
+  if (id && principalId === id) return 'Um processo não pode ser apensado a ele mesmo.';
+  const pr = (lista || []).find(p => p.id === principalId);
+  if (!pr) return 'Processo principal não encontrado.';
+  if (pr.apenso_de) return 'O processo escolhido já é apenso de outro. Apense ao processo principal dele.';
+  if (id && apensosDe(lista, id).length) return 'Este processo tem apensos. Ele não pode ser apensado a outro.';
+  return ''; }
+// etiquetas: nome limpo e chave de comparação (ignora maiúsculas, acentos e espaços repetidos)
+function limpaEtq(n){ return String(n || '').replace(/\s+/g, ' ').trim(); }
+function chaveEtq(n){ return limpaEtq(n).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function etiquetaIgual(lista, nome, idAtual){ const k = chaveEtq(nome); return k ? (lista || []).find(e => e.id !== idAtual && chaveEtq(e.nome) === k) || null : null; }
