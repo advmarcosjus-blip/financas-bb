@@ -1,0 +1,19 @@
+name: Testes automaticos
+
+on:
+  push:
+  workflow_dispatch: {}
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar o analisador de codigo
+        run: npm install --no-save --no-package-lock acorn@8 acorn-walk@8
+      - name: Rodar os testes
+        run: node --test testes/*.test.js
