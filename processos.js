@@ -842,7 +842,7 @@ VIEWS.p_agenda = () => {
     ${AG.modo!=='lista'?`<button class="btn" onclick="agNav(0)">Hoje</button><button class="btn" onclick="agNav(-1)">‹</button><button class="btn" onclick="agNav(1)">›</button>`:''}
     <b style="font-size:15px">${esc(titulo)}</b><span class="grow"></span>
     <input id="agB" placeholder="Buscar na agenda..." value="${esc(AG.busca)}" style="min-width:200px">
-    <button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
+    <button class="btn" onclick="cfgLembretes()" title="E-mail, notificação no celular/computador e WhatsApp">🔔 Lembretes</button><button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
   ${caixaFiltros('agenda', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
     <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${v}</button>`).join('')}</div>
     <select id="agP"><option value="">Todos os processos</option>${procs.map(p=>`<option value="${p.id}" ${AG.proc===p.id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||p.acao||'')}</option>`).join('')}</select>
@@ -888,6 +888,44 @@ function somarDiasUteis(iso, n){
   while(c<n){ d.setDate(d.getDate()+1); const w=d.getDay(); if(w!==0&&w!==6) c++; }
   return d.toISOString().slice(0,10);
 }
+const LEMB_OPC=[[0,'Na hora'],[60,'1 hora antes'],[1440,'1 dia antes'],[4320,'3 dias antes'],[10080,'1 semana antes']];
+const b64u=s=>{ const p='='.repeat((4-s.length%4)%4), r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(r,c=>c.charCodeAt(0)); };
+async function pushAtual(){ try{ if(!('serviceWorker' in navigator)||!('PushManager' in window)) return null; const r=await navigator.serviceWorker.ready; return await r.pushManager.getSubscription(); }catch(_){ return null; } }
+window.cfgLembretes = async () => {
+  const uid=(await sb.auth.getUser()).data.user; const {data:cfg}=await sb.from('lembrete_config').select('*').eq('user_id',uid.id).maybeSingle(); const c=cfg||{};
+  const suporta=('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window); const sub=await pushAtual();
+  const {data:aps}=await sb.from('push_assinaturas').select('id'); const nAps=(aps||[]).length;
+  abrirModal(`<h3>🔔 Lembretes da agenda</h3>
+  <p class="muted" style="margin-top:0;font-size:13px">O sistema verifica a agenda a cada 5 minutos e avisa conforme os lembretes de cada compromisso (padrão: 1 dia antes). Compromissos concluídos não geram aviso.</p>
+  <div class="card" style="margin-bottom:10px"><label class="chk" style="margin:0 0 8px"><input type="checkbox" id="lcEmA" ${c.email_ativo!==false?'checked':''}> <b>E-mail</b></label>
+    <label class="f" style="margin:0"><span>Enviar para</span><input id="lcEm" type="email" value="${esc(c.email||uid.email||'')}"></label></div>
+  <div class="card" style="margin-bottom:10px"><label class="chk" style="margin:0 0 8px"><input type="checkbox" id="lcPuA" ${c.push_ativo!==false?'checked':''}> <b>Notificação no celular / computador</b></label>
+    <div class="muted" style="font-size:12.5px;margin-bottom:8px">${!suporta?'Este navegador não aceita notificações. No iPhone, primeiro adicione o sistema à Tela de Início (Compartilhar › Adicionar à Tela de Início) e abra por lá.':sub?'✅ Ativada neste aparelho.':'Ainda não ativada neste aparelho.'} Aparelhos com notificação: <b>${nAps}</b>. Ative em cada aparelho (celular e computador) abrindo o sistema nele.</div>
+    ${suporta?`<button class="btn sm" id="lcPuB">${sub?'Desativar neste aparelho':'Ativar neste aparelho'}</button>`:''}</div>
+  <div class="card" style="margin-bottom:10px"><label class="chk" style="margin:0 0 8px"><input type="checkbox" id="lcWaA" ${c.whatsapp_ativo?'checked':''}> <b>WhatsApp</b> <span class="muted" style="font-size:12px">(CallMeBot, gratuito e não oficial; só para o seu número)</span></label>
+    <div class="muted" style="font-size:12.5px;margin-bottom:8px">Para ativar: 1) abra <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener">a página do CallMeBot</a> e salve nos contatos o número do robô que aparece lá; 2) mande pelo WhatsApp a mensagem <b>I allow callmebot to send me messages</b>; 3) cole abaixo a chave (apikey) que o robô responder.</div>
+    <div class="fgrid"><label class="f"><span>Seu número no WhatsApp (com +55 e DDD)</span><input id="lcWaF" value="${esc(c.whatsapp_fone||'')}" placeholder="+55 38 9..."></label><label class="f"><span>Chave (apikey) do CallMeBot</span><input id="lcWaK" type="password" autocomplete="off" value="${esc(c.whatsapp_chave||'')}"></label></div></div>
+  <div class="err" id="lcErr"></div><div id="lcRes" class="muted" style="font-size:13px"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn" id="lcTeste">Salvar e enviar teste</button><button class="btn pri" id="lcOk">Salvar</button></div>`,{medio:true});
+  const salvar=async()=>{ $('#lcErr').textContent=''; const row={user_id:uid.id,email:$('#lcEm').value.trim()||null,email_ativo:$('#lcEmA').checked,push_ativo:$('#lcPuA').checked,whatsapp_fone:$('#lcWaF').value.trim()||null,whatsapp_chave:$('#lcWaK').value.trim()||null,whatsapp_ativo:$('#lcWaA').checked,updated_at:new Date().toISOString()};
+    if(row.whatsapp_ativo && (!row.whatsapp_fone||!row.whatsapp_chave)){ $('#lcErr').textContent='Para o WhatsApp, informe o número e a chave do CallMeBot.'; return false; }
+    const {error}=await sb.from('lembrete_config').upsert(row); if(error){ $('#lcErr').textContent='Erro ao salvar: '+error.message; return false; } modalSujo=false; return true; };
+  $('#lcOk').onclick=async()=>{ if(await salvar()){ fecharModal(); toast('Lembretes salvos.'); } };
+  $('#lcTeste').onclick=async()=>{ if(!await salvar()) return; const b=$('#lcTeste'); b.disabled=true; b.textContent='Enviando...';
+    try{ const {data,error}=await sb.functions.invoke('lembretes',{body:{acao:'teste'}}); if(error) throw error; const r=data.resultado||{}, nome={email:'E-mail',push:'Notificação',whatsapp:'WhatsApp'};
+      $('#lcRes').innerHTML=Object.entries(r).map(([k,v])=>`${nome[k]||k}: ${v==='ok'?'✅ enviado':'⚠ '+esc(v)}`).join('<br>'); }
+    catch(e){ $('#lcErr').textContent='Falha no teste: '+(e.message||e); } finally{ b.disabled=false; b.textContent='Salvar e enviar teste'; } };
+  if($('#lcPuB')) $('#lcPuB').onclick=async()=>{ const b=$('#lcPuB'); b.disabled=true; $('#lcErr').textContent='';
+    try{ const atual=await pushAtual();
+      if(atual){ await sb.from('push_assinaturas').delete().eq('endpoint',atual.endpoint); await atual.unsubscribe(); toast('Notificação desativada neste aparelho.'); cfgLembretes(); return; }
+      const perm=await Notification.requestPermission(); if(perm!=='granted') throw new Error('Permissão de notificação negada. Libere nas configurações do navegador.');
+      const {data,error}=await sb.functions.invoke('lembretes',{body:{acao:'chave'}}); if(error||!data?.chave) throw new Error(error?.message||'chave não recebida');
+      const reg=await navigator.serviceWorker.ready; const s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(data.chave)}); const j=s.toJSON();
+      const ap=(/iphone|ipad/i.test(navigator.userAgent)?'iPhone':/android/i.test(navigator.userAgent)?'Android':/mac/i.test(navigator.userAgent)?'Mac':/win/i.test(navigator.userAgent)?'Windows':'Outro');
+      const {error:e2}=await sb.from('push_assinaturas').upsert({user_id:uid.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,aparelho:ap},{onConflict:'endpoint'}); if(e2) throw e2;
+      toast('Notificação ativada neste aparelho.'); cfgLembretes();
+    }catch(e){ $('#lcErr').textContent=e.message||String(e); b.disabled=false; } };
+};
 window.formEvento = (id, pre={}) => {
   const e = id ? byId(S.eventos,id) : Object.assign({tipo:'prazo',titulo:'',data:hoje(),hora:'',local:'',descricao:'',processo_id:'',cliente_id:''}, pre);
   const procs = S.processos.filter(p=>!['arquivado','encerrado'].includes(p.status)||p.id===e.processo_id).sort((a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)));
@@ -901,6 +939,7 @@ window.formEvento = (id, pre={}) => {
     <label class="f"><span>Hora</span><input id="eHora" type="time" value="${(e.hora||'').slice(0,5)}"></label>
     ${!id?`<div class="s2 muted" style="margin:-4px 0 10px;font-size:12.5px">Calcular prazo: <input id="eDU" type="number" min="1" style="width:60px;padding:4px 6px;border:1px solid var(--line);border-radius:6px"> dias úteis a partir de <input id="eBase" type="date" value="${hoje()}" style="padding:4px 6px;border:1px solid var(--line);border-radius:6px"> <button class="btn sm" type="button" id="eCalc">Calcular</button> <span id="eCalcR"></span><br>Conta só sábados e domingos; confira feriados e suspensões do tribunal.</div>`:''}
     <label class="f s2"><span>Local / link</span><input id="eLoc" value="${esc(e.local||'')}"></label>
+    <div class="f s2"><span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:4px">🔔 Lembretes <a style="cursor:pointer;text-decoration:underline;font-size:12px" onclick="cfgLembretes()">configurar canais</a></span><div style="display:flex;gap:6px 14px;flex-wrap:wrap">${LEMB_OPC.map(([m,t])=>`<label class="chk" style="margin:0"><input type="checkbox" class="eLemb" value="${m}" ${(e.lembretes||[1440]).includes(m)?'checked':''}> ${t}</label>`).join('')}</div><small class="muted" style="font-size:12px">Sem hora marcada, o horário de referência é 7h do dia.</small></div>
     <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3">${esc(e.descricao||'')}</textarea></label>
   </div><div class="err" id="eErr"></div>
   <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}${id?`<a class="btn" target="_blank" rel="noopener" href="${googleLink(e)}" ${id&&pode('agenda','excluir')?'':'style="margin-right:auto"'}>📅 Google Agenda</a>`:''}<button class="btn" onclick="fecharModal()">Cancelar</button>${id&&pode('agenda','editar')?`<button class="btn ${e.concluido?'':'ok-btn'}" id="eConc" style="${e.concluido?'':'background:#1e7d4f;color:#fff;border-color:#1e7d4f'}">${e.concluido?'↺ Reabrir':'✓ Concluir'}</button>`:''}<button class="btn pri" id="eOk">Salvar</button></div>`,{medio:true});
@@ -911,7 +950,7 @@ window.formEvento = (id, pre={}) => {
   if($('#eConc')) $('#eConc').onclick=async()=>{ modalSujo=false; fecharModal(); await concluirEvento(id,!e.concluido); };
   $('#eOk').onclick = async () => {
     const pid=$('#eProc').value||null, pr=byId(S.processos,pid);
-    const row={tipo:$('#eTipo').value,titulo:$('#eTit').value.trim(),data:$('#eData').value,hora:$('#eHora').value||null,local:$('#eLoc').value.trim()||null,descricao:$('#eDesc').value.trim()||null,processo_id:pid,cliente_id:pr?.cliente_id||e.cliente_id||null};
+    const row={lembretes:[...document.querySelectorAll('.eLemb:checked')].map(i=>Number(i.value)),tipo:$('#eTipo').value,titulo:$('#eTit').value.trim(),data:$('#eData').value,hora:$('#eHora').value||null,local:$('#eLoc').value.trim()||null,descricao:$('#eDesc').value.trim()||null,processo_id:pid,cliente_id:pr?.cliente_id||e.cliente_id||null};
     if(!row.titulo){ $('#eErr').textContent='Informe o título.'; return; }
     if(!dataValida(row.data)){ $('#eErr').textContent='Data inválida.'; return; }
     if(id){ await q(sb.from('eventos').update(row).eq('id',id)); Object.assign(e,row); }
