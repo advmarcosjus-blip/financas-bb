@@ -1,14 +1,11 @@
 /* =====================================================================
    PUBLICAÇÕES (DJEN / Comunica PJe) → prazos na agenda
    ===================================================================== */
-const DJEN_API = 'https://comunicaapi.pje.jus.br/api/v1/comunicacao';
 const PUBF0 = () => ({busca:'', tribunal:'', per:'', de:'', ate:'', venc:'', vde:'', vate:'', vinc:'', pres:false, cli:'', tipo:'', orgao:'', agenda:'', ord:'disp'});
 const PUBF = Object.assign({status:'nova'}, PUBF0());
 const oabsMonitoradas = () => lerPref('oabs_djen') || [{num:'161542', uf:'MG'}];
 const nomesMonitorados = () => lerPref('nomes_djen') || ['MARCOS VINICIUS BARBOSA LIMA'];
 const oabsOutros = () => lerPref('oabs_djen_outros') || [], nomesOutros = () => lerPref('nomes_djen_outros') || [];
-const mkFontes = (os,ns,meu) => os.map(o=>({f:`numeroOab=${encodeURIComponent(o.num)}&ufOab=${encodeURIComponent(o.uf)}`, rot:o.num+'/'+o.uf, meu})).concat(ns.map(n=>({f:'nomeAdvogado='+encodeURIComponent(n), rot:n, meu})));
-const fontesDjen = () => mkFontes(oabsMonitoradas(), nomesMonitorados(), true).concat(mkFontes(oabsOutros(), nomesOutros(), false));
 const criminalPub = x => { const p=byId(S.processos,x.processo_id); return ehCriminal([p?.acao,p?.vara,x.classe,x.orgao].join(' ')); };
 const prazoPub = x => x.prazo_dias ? calcPrazo(x.data_disp, x.prazo_dias, !!x.prazo_corridos, !!x.prazo_urgente) : null;
 const rotContagem = x => x.prazo_corridos ? 'dias corridos' : 'dias úteis';
@@ -25,61 +22,20 @@ async function criarEventoPub(pub){
   if(pub.evento_id && byId(S.eventos,pub.evento_id)){ await q(sb.from('eventos').update(row).eq('id',pub.evento_id)); Object.assign(byId(S.eventos,pub.evento_id),row); return {id:pub.evento_id, fim}; }
   const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); return {id:d[0].id, fim};
 }
+// A busca no DJEN é feita pelo servidor (função "publicacoes"), a mesma que roda todo dia às 7h.
+// Aqui só pedimos a busca (período e aba opcionais) e recarregamos a lista.
 window.buscarPublicacoes = async (silencioso=false, per=null) => {
   if(!pode('agenda','editar')) return;
-  const ult = lerPref('djen_ultima_busca');
-  // período escolhido na tela; sem ele, continua de onde parou
-  const ini = per?.de || (ult ? addDias(ult,-2) : addDias(hoje(),-10)), fim = per?.ate || hoje();
-  const esc = per?.escopo || null; // busca manual: só a aba aberta (minha / outro / cliente)
-  let novos=0, erros=[];
-  for(const o of fontesDjen().filter(o=>!esc || (esc==='minha'&&o.meu) || (esc==='outro'&&!o.meu))){
-    let pagina=1, total=Infinity;
-    while((pagina-1)*100 < total && pagina<=10){
-      let j; try{ const r=await fetch(`${DJEN_API}?${o.f}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push(o.rot+': '+e.message); break; }
-      total=j.count||0; const itens=j.items||[];
-      for(const it of itens){
-        if(S.publicacoes.some(x=>x.djen_id===it.id)) continue;
-        const proc=procPorNumero(it.numeroprocessocommascara||it.numero_processo);
-        const sig = !!proc?.segredo || /segredo de justi[çc]a|sigilos/i.test(it.texto||'');
-        const pz = sig ? null : extrairPrazo(it.texto);
-        const pub={djen_id:it.id, data_disp:it.data_disponibilizacao, tribunal:it.siglaTribunal, orgao:it.nomeOrgao, tipo_comunicacao:it.tipoComunicacao, tipo_documento:it.tipoDocumento, classe:it.nomeClasse,
-          numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:o.rot,
-          prazo_dias: pz, prazo_presumido: !pz, status:'nova'};
-        // o prazo só vai para a agenda quando a publicação for tratada
-        pub.prazo_corridos = ehCriminal([proc?.acao,proc?.vara,it.nomeClasse,it.nomeOrgao].join(' '));
-        pub.data_fim = pz ? prazoPub(pub).fim : null;
-        if(!o.meu) pub.origem='outro';
-        const {data,error}=await sb.from('publicacoes').insert(pub).select();
-        if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); continue; }
-        S.publicacoes.unshift(data[0]); novos++;
-      }
-      if(!itens.length) break; pagina++;
-    }
-  }
-  // clientes monitorados: busca pelo nome da parte, sem lançar prazo
-  const normN=t=>(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
-  const monit = esc && esc!=='cliente' ? [] : S.processos.filter(p=>p.monitorar_djen && digNum(p.numero).length===20).map(p=>({id:p.cliente_id, nome:nomeCliPuro(p.cliente_id), f:'numeroProcesso='+digNum(p.numero), rot:'processo '+p.numero, proc:p}))
-    .concat(S.clientes.filter(x=>x.monitorar_djen).map(c=>({id:c.id, nome:c.nome, f:'nomeParte='+encodeURIComponent(c.nome), rot:'cliente: '+c.nome, proc:null})));
-  for(const c of monit){
-    let pagina=1, total=Infinity;
-    while((pagina-1)*100 < total && pagina<=5){
-      let j; try{ const r=await fetch(`${DJEN_API}?${c.f}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push(c.rot+': '+e.message); break; }
-      total=j.count||0; const itens=j.items||[];
-      for(const it of itens){
-        if(S.publicacoes.some(x=>x.djen_id===it.id)) continue;
-        const proc=c.proc||procPorNumero(it.numeroprocessocommascara||it.numero_processo);
-        const dest=!!c.nome && (it.destinatarios||[]).some(d=>normN(d.nome)===normN(c.nome));
-        const pub={djen_id:it.id, data_disp:it.data_disponibilizacao, tribunal:it.siglaTribunal, orgao:it.nomeOrgao, tipo_comunicacao:it.tipoComunicacao, tipo_documento:it.tipoDocumento, classe:it.nomeClasse,
-          numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:c.rot,
-          prazo_dias:null, prazo_presumido:false, status:'nova', origem:'cliente', cliente_monitorado_id:c.id||null, sem_advogado: dest && !(it.destinatarioadvogados||[]).length};
-        const {data,error}=await sb.from('publicacoes').insert(pub).select();
-        if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); continue; }
-        S.publicacoes.unshift(data[0]); novos++;
-      }
-      if(!itens.length) break; pagina++;
-    }
-  }
-  if(!per) await salvarPref('djen_ultima_busca', fim);
+  let j;
+  try{
+    const { data:{session} } = await sb.auth.getSession();
+    const r=await fetch(SUPABASE_URL+'/functions/v1/publicacoes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT,'x-user-token':session.access_token},
+      body:JSON.stringify({acao:'buscar', de:per?.de||null, ate:per?.ate||null, escopo:per?.escopo||null})});
+    j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.erro||('erro '+r.status));
+  }catch(e){ if(!silencioso) toast('Publicações: '+e.message); return 0; }
+  const novos=j.novos||0, erros=j.erros||[];
+  if(novos){ const {data}=await sb.from('publicacoes').select('*').order('data_disp',{ascending:false}).limit(1000); if(data) S.publicacoes=data; }
+  if(!per && !erros.length) await salvarPref('djen_ultima_busca', hoje());
   if(erros.length) toast('Publicações: '+erros[0]);
   else if(novos || !silencioso) toast(novos ? `${novos} publicação(ões) nova(s). O prazo vai para a agenda quando você tratar cada uma.` : 'Nenhuma publicação nova.');
   if(novos || !silencioso) render();
