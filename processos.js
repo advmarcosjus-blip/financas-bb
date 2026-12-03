@@ -487,6 +487,7 @@ window.formCliente = (id, aoSalvar) => {
     <label class="f"><span>Telefone</span><input id="kTel" value="${esc(c.telefone||'')}"></label>
     <label class="f s2"><span>E-mail</span><input id="kEmail" value="${esc(c.email||'')}"></label>
     <label class="chk" style="align-self:end;margin-bottom:14px"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
+    <label class="chk" style="align-self:end;margin-bottom:14px" title="Busca diariamente no DJEN publicações em nome deste cliente, inclusive em processos em que você ainda não está habilitado"><input type="checkbox" id="kMon" ${c.monitorar_djen?'checked':''}> Monitorar publicações</label>
     <div class="s4 muted" style="font-size:12px;text-transform:uppercase;margin:6px 0 6px;border-top:1px solid var(--line);padding-top:10px">Endereço <span id="kCepSt" style="text-transform:none;margin-left:8px">Digite o CEP para preencher o endereço.</span></div>
     <label class="f"><span>CEP</span><input id="kCep" value="${esc(c.cep||'')}" placeholder="00000-000" inputmode="numeric"></label>
     <label class="f"><span>Tipo de logradouro</span><select id="kTipoLog"><option value="">—</option>${TIPOS_LOG.map(t=>`<option ${c.tipo_logradouro===t?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -570,7 +571,7 @@ window.formCliente = (id, aoSalvar) => {
   $('#kOk').onclick = async () => {
     const row={representante_id:$('#kRep').value||null, representante_qualidade:$('#kRepQ').value.trim()||null, incapaz:$('#kTipo').value==='PF' && $('#kInc').checked, tipo:$('#kTipo').value,genero:$('#kGen').value||null,nome:$('#kNome').value.trim(),documento:mascaraDoc($('#kDoc').value.trim())||null,nascimento:$('#kNasc').value||null,rg:$('#kRg').value.trim()||null,orgao_rg:$('#kOrg').value.trim()||null,
       nacionalidade:$('#kNac').value.trim()||null,estado_civil:$('#kEc').value.trim()||null,profissao:$('#kProf').value.trim()||null,telefone:mascaraTel($('#kTel').value.trim())||null,email:$('#kEmail').value.trim()||null,
-      ...lerEnd(), ativo:$('#kAtivo').checked,obs:$('#kObs').value.trim()||null};
+      ...lerEnd(), ativo:$('#kAtivo').checked,monitorar_djen:$('#kMon').checked,obs:$('#kObs').value.trim()||null};
     row.endereco = montarEndereco(row) || (c.endereco && !row.logradouro ? c.endereco : null);
     if(!row.nome){ $('#kErr').textContent='Informe o nome.'; return; }
     if(precisaRep(row) && !row.representante_id && !$('#kOk').dataset.ok){ $('#kErr').innerHTML = (row.tipo==='PJ'?'Pessoa jurídica':'Cliente menor ou incapaz')+' sem representante: os documentos não poderão ser gerados até informar. Clique em Salvar de novo para salvar assim mesmo.'; $('#kOk').dataset.ok='1'; return; }
@@ -1653,6 +1654,27 @@ window.buscarPublicacoes = async (silencioso=false) => {
       if(!itens.length) break; pagina++;
     }
   }
+  // clientes monitorados: busca pelo nome da parte, sem lançar prazo
+  const normN=t=>(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+  for(const c of S.clientes.filter(x=>x.monitorar_djen)){
+    let pagina=1, total=Infinity;
+    while((pagina-1)*100 < total && pagina<=5){
+      let j; try{ const r=await fetch(`${DJEN_API}?nomeParte=${encodeURIComponent(c.nome)}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push('cliente '+c.nome+': '+e.message); break; }
+      total=j.count||0; const itens=j.items||[];
+      for(const it of itens){
+        if(S.publicacoes.some(x=>x.djen_id===it.id)) continue;
+        const proc=procPorNumero(it.numeroprocessocommascara||it.numero_processo);
+        const dest=(it.destinatarios||[]).some(d=>normN(d.nome)===normN(c.nome));
+        const pub={djen_id:it.id, data_disp:it.data_disponibilizacao, tribunal:it.siglaTribunal, orgao:it.nomeOrgao, tipo_comunicacao:it.tipoComunicacao, tipo_documento:it.tipoDocumento, classe:it.nomeClasse,
+          numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:'cliente: '+c.nome,
+          prazo_dias:null, prazo_presumido:false, status:'nova', origem:'cliente', cliente_monitorado_id:c.id, sem_advogado: dest && !(it.destinatarioadvogados||[]).length};
+        const {data,error}=await sb.from('publicacoes').insert(pub).select();
+        if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); continue; }
+        S.publicacoes.unshift(data[0]); novos++;
+      }
+      if(!itens.length) break; pagina++;
+    }
+  }
   await salvarPref('djen_ultima_busca', fim);
   if(erros.length) toast('Publicações: '+erros[0]);
   else if(novos || !silencioso) toast(novos ? `${novos} publicação(ões) nova(s), com prazo lançado na agenda.` : 'Nenhuma publicação nova.');
@@ -1661,7 +1683,9 @@ window.buscarPublicacoes = async (silencioso=false) => {
 };
 VIEWS.p_publicacoes = () => {
   const b=PUBF.busca.toLowerCase(), h=hoje(), d=x=>x.data_disp||'', f=x=>x.data_fim||'', cliDe=x=>byId(S.processos,x.processo_id)?.cliente_id||'';
-  let P=S.publicacoes.slice(); if(PUBF.status) P=P.filter(x=>x.status===PUBF.status);
+  const orig=x=>x.origem||'minha'; PUBF.origem=PUBF.origem||'minha';
+  let P=S.publicacoes.filter(x=>orig(x)===PUBF.origem); if(PUBF.status) P=P.filter(x=>x.status===PUBF.status);
+  if(PUBF.origem==='cliente' && PUBF.alerta) P=P.filter(x=>x.sem_advogado || /edital/i.test((x.tipo_comunicacao||'')+' '+(x.tipo_documento||'')));
   if(b) P=P.filter(x=>buscaOk((x.numero||'')+' '+(x.texto||'')+' '+(x.orgao||'')+' '+nomeCli(cliDe(x)),b));
   // data de disponibilização
   if(PUBF.per==='hoje') P=P.filter(x=>d(x)===h);
@@ -1686,7 +1710,7 @@ VIEWS.p_publicacoes = () => {
   const uniq=k=>[...new Set(S.publicacoes.map(k).filter(Boolean))].sort((a,c)=>a.localeCompare(c));
   const tribs=uniq(x=>x.tribunal), tipos=uniq(x=>x.tipo_documento||x.tipo_comunicacao), orgaos=uniq(x=>x.orgao);
   const clis=[...new Set(S.publicacoes.map(cliDe).filter(Boolean))].map(id=>[id,nomeCli(id)]).sort((a,c)=>a[1].localeCompare(c[1]));
-  const n={nova:S.publicacoes.filter(x=>x.status==='nova').length};
+  const n={nova:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)===PUBF.origem).length, minha:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)==='minha').length, cliente:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)==='cliente').length};
   const ativos=['busca','tribunal','per','venc','vinc','pres','cli','tipo','orgao','agenda'].filter(k=>PUBF[k]).length + (PUBF.ord!=='disp'?1:0);
   const sel=(k,opts,ph,w)=>`<select onchange="PUBF.${k}=this.value;VIEWS.p_publicacoes()" ${w?`style="max-width:${w}px"`:''}><option value="">${ph}</option>${opts.map(o=>{ const [v,t]=Array.isArray(o)?o:[o,o]; return `<option value="${esc(v)}" ${PUBF[k]===v?'selected':''}>${esc(t)}</option>`; }).join('')}</select>`;
   const lab=t=>`<span class="muted" style="font-size:12.5px;min-width:110px">${t}</span>`;
@@ -1701,18 +1725,21 @@ VIEWS.p_publicacoes = () => {
       <span class="muted" style="font-size:12.5px;margin-left:12px">Ordenar</span><select onchange="PUBF.ord=this.value;VIEWS.p_publicacoes()">${[['disp','Mais recentes primeiro'],['antigas','Mais antigas primeiro'],['prazo','Prazo mais próximo']].map(([v,t])=>`<option value="${v}" ${PUBF.ord===v?'selected':''}>${t}</option>`).join('')}</select>
       <span class="grow"></span>${ativos?`<button class="btn sm" onclick="Object.assign(PUBF,PUBF0());VIEWS.p_publicacoes()">Limpar filtros</button>`:''}</div>
   </div>`;
-  $('#view').innerHTML = `<div class="filters">
+  $('#view').innerHTML = `<div class="seg" style="margin-bottom:12px">${[['minha','Minhas publicações',n.minha],['cliente','Clientes monitorados',n.cliente]].map(([k,t,c])=>`<button class="${PUBF.origem===k?'on':''}" onclick="PUBF.origem='${k}';VIEWS.p_publicacoes()">${t}${c?` <span class="pill ${k==='cliente'?'neg':'neu'}" style="font-size:11px;padding:0 6px">${c}</span>`:''}</button>`).join('')}</div>
+  ${PUBF.origem==='cliente'?`<div class="card" style="margin-bottom:12px;font-size:13px;background:#f4f7fc">Publicações em nome dos clientes marcados com <b>Monitorar publicações</b> no cadastro (${S.clientes.filter(c=>c.monitorar_djen).length} cliente(s)). Não lançam prazo na agenda. <b>⚠ Sem advogado</b>: a comunicação foi dirigida ao cliente sem advogado vinculado. <label class="chk" style="display:inline-flex;margin:0 0 0 10px"><input type="checkbox" ${PUBF.alerta?'checked':''} onchange="PUBF.alerta=this.checked;VIEWS.p_publicacoes()"> Só editais e sem advogado</label></div>`:''}
+  <div class="filters">
     <div class="seg">${[['nova','Novas ('+n.nova+')'],['tratada','Tratadas'],['ignorada','Ignoradas'],['','Todas']].map(([k,v])=>`<button class="${PUBF.status===k?'on':''}" onclick="PUBF.status='${k}';VIEWS.p_publicacoes()">${v}</button>`).join('')}</div>
     <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
     <span class="muted" style="font-size:12.5px">${P.length} publicação(ões)</span>
     <span class="grow"></span><span class="muted" style="font-size:12.5px">Última busca: ${isoBr(lerPref('djen_ultima_busca'))||'nunca'} · OAB ${oabsMonitoradas().map(o=>o.num+'/'+o.uf).join(', ')} e nome ${nomesMonitorados().join(', ')}</span>
-    ${ehDono()?`<button class="btn" onclick="formOabs()">OABs</button>`:''}<button class="btn pri" id="pbBuscar">Buscar agora</button></div>
+    ${ehDono()?`<button class="btn" onclick="formOabs()">Monitoramento</button>`:''}<button class="btn pri" id="pbBuscar">Buscar agora</button></div>
   ${caixaFiltros('pub', avancados, ativos)}
   ${P.map(cardPub).join('') || `<div class="card empty">${PUBF.status==='nova'&&!ativos?'Nenhuma publicação nova. Clique em "Buscar agora".':'Nenhuma publicação com esses filtros.'}</div>`}`;
   $('#pbBuscar').onclick=async()=>{ $('#pbBuscar').disabled=true; $('#pbBuscar').textContent='Buscando...'; try{ await buscarPublicacoes(false); }finally{ VIEWS.p_publicacoes(); } };
   let t; $('#pbB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ PUBF.busca=$('#pbB').value; VIEWS.p_publicacoes(); const x=$('#pbB'); x.focus(); x.setSelectionRange(x.value.length,x.value.length); },300); };
 };
 function cardPub(x){
+  if((x.origem||'minha')==='cliente') return cardPubCli(x);
   const p=byId(S.processos,x.processo_id), ev=byId(S.eventos,x.evento_id), ed=pode('agenda','editar');
   const pols=(x.destinatarios||[]).map(d=>d.nome).filter(Boolean).slice(0,4).join(', ');
   return `<div class="card" style="margin-bottom:12px;${x.status==='nova'?'border-left:4px solid #d4a017':''}">
@@ -1733,6 +1760,23 @@ function cardPub(x){
     ${ed&&x.status==='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','ignorada')">Ignorar</button>`:''}
     ${ed&&x.status!=='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','nova')">Voltar para novas</button>`:''}</div></div>`;
 }
+function cardPubCli(x){
+  const p=byId(S.processos,x.processo_id), c=byId(S.clientes,x.cliente_monitorado_id), ed=pode('agenda','editar');
+  const edital=/edital/i.test((x.tipo_comunicacao||'')+' '+(x.tipo_documento||'')), pols=(x.destinatarios||[]).map(d=>d.nome).filter(Boolean).slice(0,5).join(', ');
+  return `<div class="card" style="margin-bottom:12px;${x.status==='nova'?`border-left:4px solid ${x.sem_advogado||edital?'#c0392b':'#d4a017'}`:''}">
+  <div class="row" style="align-items:flex-start;gap:12px"><div class="grow">
+    <div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${edital?'<span class="pill neg">EDITAL</span>':''} ${x.sem_advogado?'<span class="pill neg">⚠ sem advogado</span>':''} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
+    <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> · cliente monitorado: ${c?`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`:'—'} ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">processo cadastrado</a>`:'<span class="muted">· processo não cadastrado</span>'}</div>
+    <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · partes: '+esc(pols):''}</div></div></div>
+  <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
+  <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+    ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}
+    ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo</button><button class="btn sm" onclick="vincularPub('${x.id}')">Vincular a processo existente</button>`:''}
+    <span class="grow"></span>
+    ${ed&&x.status!=='tratada'?`<button class="btn sm pri" onclick="statusPub('${x.id}','tratada')">Marcar tratada</button>`:''}
+    ${ed&&x.status==='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','ignorada')">Ignorar (não é do cliente)</button>`:''}
+    ${ed&&x.status!=='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','nova')">Voltar para novas</button>`:''}</div></div>`;
+}
 window.statusPub = async (id, st) => {
   const x=byId(S.publicacoes,id);
   if(st==='ignorada' && x.evento_id && byId(S.eventos,x.evento_id) && !byId(S.eventos,x.evento_id).concluido){
@@ -1751,11 +1795,19 @@ window.cadastrarDaPub = id => { const x=byId(S.publicacoes,id);
 window.andamentoDaPub = async id => { const x=byId(S.publicacoes,id);
   const row={processo_id:x.processo_id,data:x.data_disp,tipo:'intimacao',descricao:(x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,900)};
   const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); toast('Andamento registrado no processo.'); };
-window.formOabs = () => { const L=oabsMonitoradas();
-  abrirModal(`<h3>OABs monitoradas no DJEN</h3><p class="muted" style="margin-top:-6px">Uma por linha, no formato número/UF. Ex.: 161542/MG</p>
-  <label class="f"><textarea id="oabT" rows="4">${L.map(o=>o.num+'/'+o.uf).join('\n')}</textarea></label>
-  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="oabOk">Salvar</button></div>`);
-  $('#oabOk').onclick=async()=>{ const v=$('#oabT').value.split(/\n+/).map(s=>s.trim().toUpperCase().match(/^(\d{3,7})\s*\/\s*([A-Z]{2})$/)).filter(Boolean).map(m=>({num:m[1],uf:m[2]})); if(!v.length) return; await salvarPref('oabs_djen',v); fecharModal(); render(); };
+window.formOabs = () => { const L=oabsMonitoradas(), N=nomesMonitorados(), M=S.clientes.filter(c=>c.monitorar_djen).sort((a,b)=>a.nome.localeCompare(b.nome));
+  abrirModal(`<h3>Monitoramento de publicações (DJEN)</h3>
+  <p class="muted" style="margin-top:-6px;font-size:13px">A busca roda todo dia às 7h no servidor e também ao abrir o sistema. Publicações de advogados lançam o prazo na agenda; as de clientes monitorados só geram alerta.</p>
+  <div class="fgrid"><label class="f"><span>OABs (uma por linha, número/UF)</span><textarea id="oabT" rows="5" placeholder="161542/MG">${L.map(o=>o.num+'/'+o.uf).join('\n')}</textarea></label>
+  <label class="f"><span>Nomes de advogados (um por linha)</span><textarea id="nomT" rows="5" placeholder="MARCOS VINICIUS BARBOSA LIMA">${N.join('\n')}</textarea></label></div>
+  <div class="card" style="margin:4px 0 10px;font-size:13px"><b>Clientes monitorados (${M.length})</b><br>${M.length?M.map(c=>`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`).join(' · '):'<span class="muted">Nenhum.</span>'}<div class="muted" style="margin-top:6px">Para incluir ou retirar, marque ou desmarque <b>Monitorar publicações</b> no cadastro do cliente.</div></div>
+  <div class="err" id="oabErr"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="oabOk">Salvar</button></div>`,{medio:true});
+  $('#oabOk').onclick=async()=>{ const linhas=$('#oabT').value.split(/\n+/).map(s=>s.trim()).filter(Boolean); const v=linhas.map(s=>s.toUpperCase().match(/^(\d{3,7})\s*\/\s*([A-Z]{2})$/)); const ruim=linhas.filter((_,i)=>!v[i]);
+    if(ruim.length){ $('#oabErr').textContent='OAB fora do formato número/UF: '+ruim.join(', '); return; }
+    const nomes=[...new Set($('#nomT').value.split(/\n+/).map(s=>s.trim().toUpperCase()).filter(Boolean))];
+    if(!v.length && !nomes.length){ $('#oabErr').textContent='Informe pelo menos uma OAB ou um nome.'; return; }
+    await salvarPref('oabs_djen',v.map(m=>({num:m[1],uf:m[2]}))); await salvarPref('nomes_djen',nomes); modalSujo=false; fecharModal(); toast('Monitoramento salvo.'); render(); };
 };
 WIDGETS.proc.pub_novas = {t:'Publicações novas', tam:'kpi', ok:()=>pode('agenda','ver'), f:()=>{ const n=S.publicacoes.filter(x=>x.status==='nova').length; return kpiHtml('Publicações novas', n, 'Última busca: '+(isoBr(lerPref('djen_ultima_busca'))||'nunca'), n?'neg':''); }, ir:()=>{ PUBF.status='nova'; S.view='p_publicacoes'; render(); }};
 PAINEL_PADRAO.proc.splice(2,0,{id:'pub_novas'});
