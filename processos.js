@@ -33,6 +33,12 @@ const ESTADOS_CIVIS = ['solteiro(a)','casado(a)','divorciado(a)','viúvo(a)','se
 const LINK_SISTEMA = {eproc:'https://eproc1g.tjmg.jus.br/eproc/', PJe:'https://pje.tjmg.jus.br/pje/login.seam', 'PJe-JT':'https://pje.trt3.jus.br/primeirograu/login.seam', SEEU:'https://seeu.pje.jus.br/seeu/'};
 
 Object.assign(S, {publicacoes:[], andamentos:[], eventos:[], modelos:[], contratos:[], procAtual:null, cliAtual:null, procAba:'dados'});
+// busca sem acento e aproximada (tolera 1 letra errada em palavras de 4+ letras, 2 em 8+)
+const buscaNorm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+const buscaLev=(a,b,max)=>{ if(Math.abs(a.length-b.length)>max) return max+1; let v=[...Array(b.length+1).keys()]; for(let i=1;i<=a.length;i++){ const w=[i]; let mn=i; for(let j=1;j<=b.length;j++){ w[j]=Math.min(v[j]+1,w[j-1]+1,v[j-1]+(a[i-1]===b[j-1]?0:1)); if(w[j]<mn) mn=w[j]; } if(mn>max) return max+1; v=w; } return v[b.length]; };
+window.buscaOk=(texto,q)=>{ const t=buscaNorm(texto), b=buscaNorm(q).trim(); if(!b) return true; if(t.includes(b)) return true;
+  const pal=t.split(/[^a-z0-9]+/).filter(Boolean);
+  return b.split(/\s+/).every(w=>{ if(t.includes(w)) return true; if(w.length<4) return false; const max=w.length>=8?2:1; return pal.some(x=>buscaLev(w,x,max)<=max || (x.length>w.length && buscaLev(w,x.slice(0,w.length),max)<=max)); }); };
 const PF = {busca:'', status:'', comarca:'', sistema:'', etiqueta:''};
 const CF = {busca:'', ativo:'1'};
 const AG = {tipo:'', concluidos:false};
@@ -266,7 +272,7 @@ VIEWS.p_clientes = () => {
     else if(CF.rep==='com') C=C.filter(c=>precisaRep(c));
     if(CF.aniv==='mes') C=C.filter(c=>c.nascimento && c.nascimento.slice(5,7)===h.slice(5,7));
     else if(CF.aniv==='prox') C=C.filter(c=>{ if(!c.nascimento) return false; for(let i=0;i<=15;i++){ if(addDias(h,i).slice(5)===c.nascimento.slice(5)) return true; } return false; });
-    if(b) C=C.filter(c=>(nomeCliExib(c)+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||'')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(b.normalize('NFD').replace(/[\u0300-\u036f]/g,'')) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
+    if(b) C=C.filter(c=>buscaOk(nomeCliExib(c)+' '+(c.cidade||'')+' '+(c.email||'')+' '+(c.bairro||'')+' '+(c.profissao||''),b) || (bd && ((c.documento||'').replace(/\D/g,'').includes(bd) || (c.telefone||'').replace(/\D/g,'').includes(bd))));
     C.sort(CF.ordem==='recentes'?(a,b)=>(b.created_at||'').localeCompare(a.created_at||''):CF.ordem==='procs'?(a,b)=>procsDoCli(b.id).length-procsDoCli(a.id).length:(a,b)=>a.nome.localeCompare(b.nome));
     $('#cfN').textContent=C.length+' cliente(s)'; CLI_FILTRADOS=C;
     $('#cfBody').innerHTML = C.map(c=>{ const aR=aRec(c).reduce((s,l)=>s+Number(l.valor),0);
@@ -634,7 +640,7 @@ VIEWS.p_processos = () => {
     if(PF.semAnd) P=P.filter(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return diasEntre(ref,h)>=Number(PF.semAnd); });
     if(PF.prazo){ const ev=pid=>S.eventos.filter(e=>!e.concluido&&e.processo_id===pid);
       P=P.filter(p=> PF.prazo==='pend'?ev(p.id).length : PF.prazo==='atras'?ev(p.id).some(e=>e.data<h) : !ev(p.id).length); }
-    if(b) P=P.filter(p=>sa((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||'')).includes(b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
+    if(b) P=P.filter(p=>buscaOk((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||''),b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
     const dt=p=>p.distribuicao||p.created_at.slice(0,10), ua=p=>ultimoAnd(p.id)?.data||'';
     P.sort(PF.ordem==='dist'?(a,b)=>dt(a).localeCompare(dt(b)):PF.ordem==='and'?(a,b)=>ua(b).localeCompare(ua(a)):PF.ordem==='cliente'?(a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)):PF.ordem==='numero'?(a,b)=>(a.numero||'~').localeCompare(b.numero||'~'):(a,b)=>dt(b).localeCompare(dt(a)));
     $('#pfN').textContent=P.length+' processo(s)'; PROC_FILTRADOS=P;
@@ -1548,7 +1554,7 @@ window.buscarPublicacoes = async (silencioso=false) => {
 VIEWS.p_publicacoes = () => {
   const b=PUBF.busca.toLowerCase(), h=hoje(), d=x=>x.data_disp||'', f=x=>x.data_fim||'', cliDe=x=>byId(S.processos,x.processo_id)?.cliente_id||'';
   let P=S.publicacoes.slice(); if(PUBF.status) P=P.filter(x=>x.status===PUBF.status);
-  if(b) P=P.filter(x=>((x.numero||'')+' '+(x.texto||'')+' '+(x.orgao||'')+' '+nomeCli(cliDe(x))).toLowerCase().includes(b));
+  if(b) P=P.filter(x=>buscaOk((x.numero||'')+' '+(x.texto||'')+' '+(x.orgao||'')+' '+nomeCli(cliDe(x)),b));
   // data de disponibilização
   if(PUBF.per==='hoje') P=P.filter(x=>d(x)===h);
   else if(PUBF.per==='ontem') P=P.filter(x=>d(x)===addDias(h,-1));
