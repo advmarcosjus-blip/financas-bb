@@ -1050,10 +1050,11 @@ VIEWS.p_documentos = () => {
       h+=`<div class="muted" style="font-size:12px;text-transform:uppercase;margin:6px 0">Honorários pró-labore</div><table id="cItens"><thead><tr><th>Descrição</th><th>Fundamentação</th><th class="num" style="width:120px">Valor</th><th></th></tr></thead><tbody></tbody></table>
       <button class="btn sm" type="button" id="cAddItem" style="margin:8px 0">+ Item</button>
       <div class="fgrid"><label class="f"><span>Desconto condicional (R$)</span><input id="c_desconto" type="number" step="0.01" value="0"></label><div class="kpi" style="align-self:end;margin-bottom:10px"><div class="lbl">Total</div><div class="val" id="cTot">R$ 0,00</div></div>
-      <label class="f"><span>Entrada (R$)</span><input id="c_entrada" type="number" step="0.01" value="0"></label><label class="f"><span>Vencimento da entrada</span><input id="c_venc_entrada" type="date" value=""></label>
+      <label class="f"><span>Entrada (R$)</span><input id="c_entrada" type="number" step="0.01" value="0"></label><label class="f"><span>Vencimento / data da entrada</span><input id="c_venc_entrada" type="date" value=""></label>
+      <label class="f"><span>Forma de pagamento da entrada</span><input id="c_forma_entrada" list="dlForma" value="" placeholder="Igual às parcelas"></label><label class="f" id="cNEntW"><span>Entrada em quantas vezes</span><input id="c_n_entrada" type="number" min="1" max="24" value="1"><small id="cNEntInfo" class="muted" style="display:block;margin-top:3px;font-size:12px"></small></label>
       <label class="f"><span>Nº de parcelas</span><input id="c_n_parcelas" type="number" min="0" value="0"></label><label class="f"><span>Valor de cada parcela</span><input id="c_valor_parcela" type="number" step="0.01" readonly style="background:#f4f5f7"><small id="cUltParc" class="muted" style="display:block;margin-top:3px;font-size:12px"></small></label>
       <label class="f"><span>Vencimento da 1ª parcela</span><input id="c_venc_parcela1" type="date" value="${addMeses(hoje(),1)}"></label>
-      <label class="f"><span>Forma de pagamento</span><input id="c_forma_pagamento" list="dlForma" value="" placeholder="Escolha ou digite"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label>
+      <label class="f"><span>Forma de pagamento das parcelas</span><input id="c_forma_pagamento" list="dlForma" value="" placeholder="Escolha ou digite"><datalist id="dlForma"><option value="Pix"><option value="Boleto"><option value="Transferência bancária"><option value="Dinheiro"><option value="Cartão de crédito"></datalist></label>
       <label class="chk s2 hidden" id="dAntecW"><input type="checkbox" id="dAntec" checked> Cartão com antecipação programada (no financeiro, a baixa quita todas as parcelas pelo valor líquido)</label></div>`;
     }
     const outras=[...ctrTags].filter(t=>!TAGS_CLIENTE.includes(t) && !['inst_sufixo','qual_a','rep_nome','qual_b','qualificacao','assinatura','objeto_proc','data_extenso','cidade','itens','n','descricao','fundamentacao','valor','subtotal','total','numero_contrato','comarca','objeto','instancias','percentual_exito','desconto','entrada','venc_entrada','n_parcelas','valor_parcela','venc_parcela1','forma_pagamento','numero_processo','vara','parte_contraria'].includes(t));
@@ -1092,8 +1093,15 @@ VIEWS.p_documentos = () => {
       if(ent>0 && !$('#c_venc_entrada').value) throw new Error('Informe o vencimento da entrada.');
       const vu = n>0 ? Math.round((tot-ent-vp*(n-1))*100)/100 : 0;
       Object.assign(d,{itens:it.map((x,i)=>({n:String(i+1),descricao:x.descricao,fundamentacao:x.fundamentacao,valor:brl(x.valor)})),subtotal:brl(sub),desconto:desc?brl(desc):'R$ 0,00',total:brl(tot),
-        entrada:brl(ent),venc_entrada:ent?fdata($('#c_venc_entrada').value):'—',n_parcelas:n?String(n):'—',valor_parcela:n?(n>1&&Math.abs(vu-vp)>0.004?`${brl(vp)} (a última de ${brl(vu)})`:brl(vp)):'—',venc_parcela1:n?(/cart/i.test($('#c_forma_pagamento').value)?'conforme fatura do cartão de crédito':fdata($('#c_venc_parcela1').value)):'—',forma_pagamento:$('#c_forma_pagamento').value.trim(),
+        entrada:brl(ent),venc_entrada:ent?fdata($('#c_venc_entrada').value):'—',n_parcelas:n?String(n):'—',valor_parcela:n?(n>1&&Math.abs(vu-vp)>0.004?`${brl(vp)} (a última de ${brl(vu)})`:brl(vp)):'—',venc_parcela1:n?(/cart/i.test($('#c_forma_pagamento').value)?'conforme fatura do cartão de crédito':fdata($('#c_venc_parcela1').value)):'—',forma_pagamento:'', _fe:'', _ne:1, _fp:$('#c_forma_pagamento').value.trim(),
         _tot:tot,_ent:ent,_n:n,_vp:vp,_vu:vu,_ve:$('#c_venc_entrada').value,_v1:/cart/i.test($('#c_forma_pagamento').value)?(addMeses($('#dData').value||hoje(),1)):$('#c_venc_parcela1').value});
+    }
+    if(d._tot!=null){ // entrada com forma própria e/ou parcelada
+      const fe=($('#c_forma_entrada')?.value||'').trim(), fp=d._fp, ne=Math.max(1,Math.min(24,Math.round(Number($('#c_n_entrada')?.value)||1)));
+      d._fe=fe||fp; d._ne=d._ent>0?ne:1;
+      if(d._ent>0 && d._ne>1) d.entrada=`${brl(d._ent)} (em ${d._ne}x de ${brl(Math.round(d._ent/d._ne*100)/100)}${d._fe?' no '+d._fe.toLowerCase():''})`;
+      const dif=d._ent>0 && fe && fe.toLowerCase()!==fp.toLowerCase();
+      d.forma_pagamento = dif ? `entrada: ${fe}${d._ne>1?' em '+d._ne+'x':''}${d._n?'; parcelas: '+(fp||'—'):''}` : (fp || (d._ent>0&&fe?fe:''));
     }
     return d;
   }
@@ -1137,22 +1145,24 @@ VIEWS.p_documentos = () => {
     // evita duplicar quando o mesmo contrato é gerado de novo (Word e depois PDF)
     if(d.numero_contrato && S.contratos.some(k=>k.numero===d.numero_contrato && k.cliente_id===cli.id && k.modelo===m.nome)) return;
     const pid=$('#dProc').value||null;
-    const {_tot,_ent,_n,_vp,_vu,_ve,_v1,itens,...resto}=d;
+    const {_tot,_ent,_n,_vp,_vu,_ve,_v1,_fe,_ne,_fp,itens,...resto}=d;
     const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
-      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,forma_pagamento:window.formaPg?window.formaPg(d.forma_pagamento):null,antecipacao:/cart/i.test(d.forma_pagamento||'')&&$('#dAntec')?.checked!==false,obs:'Contrato nº '+(d.numero_contrato||'')};
+      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,forma_pagamento:window.formaPg?window.formaPg(_fp):null,antecipacao:/cart/i.test(_fp||'')&&$('#dAntec')?.checked!==false,obs:'Contrato nº '+(d.numero_contrato||'')};
       const rows=[];
-      if(_ent>0) rows.push({...base,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:_ent,data:_ve,vencimento:_ve});
+      if(_ent>0){ const cartE=/cart/i.test(_fe||''), ne=_ne||1, ge=ne>1?uuid():null, ve=Math.round(_ent/ne*100)/100;
+        const extraE={forma_pagamento:window.formaPg?window.formaPg(_fe):null, antecipacao:cartE&&$('#dAntec')?.checked!==false};
+        for(let i=0;i<ne;i++){ const v=cartE?addMeses(_ve,i+1):addMeses(_ve,i); rows.push({...base,...extraE,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:i===ne-1?Math.round((_ent-ve*(ne-1))*100)/100:ve,data:v,vencimento:v,grupo_id:ge,parcela:ne>1?i+1:null,total_parcelas:ne>1?ne:null}); } }
       const g=_n>1?uuid():null;
       for(let i=0;i<_n;i++){ const v=addMeses(_v1,i); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:(i===_n-1&&_vu?_vu:_vp),data:v,vencimento:v,grupo_id:g,parcela:_n>1?i+1:null,total_parcelas:_n>1?_n:null}); }
       if(!rows.length){ const v=_v1||$('#dData').value||hoje(); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:_tot,data:v,vencimento:v}); }
       if(rows.length){ const r=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=r.concat(S.lanc); toast(`${rows.length} lançamento(s) de honorários criados no financeiro.`); }
     }
   }
-  const formaCartao=()=>{ const f=$('#c_forma_pagamento'); if(!f) return; const cart=/cart/i.test(f.value); $('#dAntecW')?.classList.toggle('hidden',!cart); const v1=$('#c_venc_parcela1'); if(v1){ v1.disabled=cart; v1.style.background=cart?'#f4f5f7':''; v1.title=cart?'No cartão, as parcelas seguem a fatura do cliente':''; } };
-  document.addEventListener('input',e=>{ if(e.target.id==='c_forma_pagamento') formaCartao(); });
-  document.addEventListener('change',e=>{ if(e.target.id==='c_forma_pagamento') formaCartao(); });
+  const formaCartao=()=>{ const f=$('#c_forma_pagamento'); if(!f) return; const cart=/cart/i.test(f.value), cartE=/cart/i.test($('#c_forma_entrada')?.value||''); $('#dAntecW')?.classList.toggle('hidden',!(cart||cartE)); { const ne=Number($('#c_n_entrada')?.value)||1, ent=Number($('#c_entrada')?.value)||0, i=$('#cNEntInfo'); if(i) i.textContent = ne>1&&ent>0 ? `${ne}x de ${brl(Math.round(ent/ne*100)/100)}`+(cartE?' · recebimento mês a mês, a partir de 30 dias':'') : ''; } const v1=$('#c_venc_parcela1'); if(v1){ v1.disabled=cart; v1.style.background=cart?'#f4f5f7':''; v1.title=cart?'No cartão, as parcelas seguem a fatura do cliente':''; } };
+  document.addEventListener('input',e=>{ if(['c_forma_pagamento','c_forma_entrada','c_n_entrada','c_entrada'].includes(e.target.id)) formaCartao(); });
+  document.addEventListener('change',e=>{ if(['c_forma_pagamento','c_forma_entrada','c_n_entrada'].includes(e.target.id)) formaCartao(); });
   $('#dSalvar').onclick=async()=>{ $('#dErr').textContent='';
     const ctr=document.querySelector('input[name=dCtr]:checked')?.value; if(!ctr){ $('#dErr').textContent='Escolha o modelo de contrato para salvar as informações.'; return; }
     let d; try{ d=dadosDoc(); }catch(e){ $('#dErr').textContent=e.message; return; }
