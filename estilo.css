@@ -112,6 +112,8 @@ label.f{display:block;margin-bottom:10px}
 label.f>span{display:block;font-size:12.5px;color:var(--ink2);margin-bottom:4px}
 label.f input,label.f select,label.f textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:#fff}
 label.f input:focus,label.f select:focus,label.f textarea:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+/* campo em preenchimento: fundo levemente escurecido para destacar onde está o cursor */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):focus,select:focus,textarea:focus{background:#e6edf8!important}
 .chk{display:flex;gap:8px;align-items:center;margin-bottom:10px;width:fit-content;max-width:100%;justify-self:start;align-self:start;cursor:pointer}
 .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .fgrid .s2{grid-column:span 2}
