@@ -3,6 +3,8 @@
 const AMB_TESTE = /\/sistema-bb-teste\//.test(location.pathname);
 const SUPABASE_URL = AMB_TESTE ? 'https://ayjmjiwzirswvfptmken.supabase.co' : 'https://syqpzjrwjshwrusnbyeo.supabase.co';
 const SUPABASE_ANON_KEY = AMB_TESTE ? 'sb_publishable_EFEMtLHcJ4cvn7eRPxTjWQ_ZJg-jF28' : 'sb_publishable_hvIQggVOZrFlMgBtYSr4lg_4nTIgq91';
+// chave pública no formato antigo: exigida pela porta de entrada da função "publicacoes" (a mesma usada pelo agendamento das 7h)
+const SUPABASE_ANON_JWT = AMB_TESTE ? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF5am1qaXd6aXJzd3ZmcHRta2VuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyODYzMDYsImV4cCI6MjExMTg2MjMwNn0.WvA-Vsg8MGFMBwLp5yaJOzgYKGHKfjPe3EyZmpTJK5w' : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN5cXB6anJ3anNod3J1c25ieWVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMjcyMzYsImV4cCI6MjExMTcwMzIzNn0.YeLi45LbpPKh008oQCK--vA_3sHj34SQuzWesZN5tpg';
 if(AMB_TESTE){ document.title='[TESTE] '+document.title; addEventListener('DOMContentLoaded',()=>{ const b=document.createElement('div'); b.textContent='AMBIENTE DE TESTE · dados fictícios'; b.style.cssText='position:fixed;bottom:0;left:0;right:0;z-index:99999;background:#c2410c;color:#fff;text-align:center;font:600 12px system-ui;padding:3px;pointer-events:none'; document.body.appendChild(b); }); }
 /* ================================================ */
 
