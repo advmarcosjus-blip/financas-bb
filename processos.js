@@ -959,6 +959,7 @@ function proximoNumeroContrato(){
   (S.contratos||[]).forEach(c=>{ const m=String(c.numero||'').match(/\.697\/(\d+)\s*$/); if(m) max=Math.max(max,Number(m[1])); });
   return `${new Date().getFullYear()}.${CTR_FIXO}/${max+1}`;
 }
+window.ctrReabrir = id => { const k=S.contratos.find(x=>x.id===id); if(!k) return; fecharModal(); S.docPre={cliente_id:k.cliente_id||'', processo_id:k.processo_id||'', ctrEdit:id}; S.area='proc'; S.view='p_documentos'; render(); };
 window.gerarPara = (cliId, procId) => { S.docPre={cliente_id:cliId||'', processo_id:procId||''}; S.area='proc'; S.view='p_documentos'; render(); };
 
 VIEWS.p_documentos = () => {
@@ -1002,7 +1003,33 @@ VIEWS.p_documentos = () => {
     const P=procsDoCli(c.id); $('#dProc').innerHTML='<option value="">—</option>'+P.map(p=>`<option value="${p.id}">${esc(p.acao||'')} ${esc(p.numero||'')}</option>`).join('');
     if(P.length===1) $('#dProc').value=P[0].id; montaCtr(); pintaProc(); };
   $('#dCliB').oninput=()=>{ const c=S.clientes.find(x=>x.nome===$('#dCliB').value); if(c||!$('#dCliB').value) setCli(c||null); };
+  let editId=null;
   if(pre.cliente_id){ const c=byId(S.clientes,pre.cliente_id); if(c){ $('#dCliB').value=c.nome; setCli(c); if(pre.processo_id) $('#dProc').value=pre.processo_id; } }
+  if(pre.ctrEdit){ const k=S.contratos.find(x=>x.id===pre.ctrEdit), m=k&&S.modelos.find(x=>x.nome===k.modelo&&x.categoria==='contrato');
+    if(k&&m) setTimeout(async()=>{ editId=k.id; const r=document.querySelector(`input[name=dCtr][value="${m.id}"]`); if(r) r.checked=true; await montaCtr(); preencherCtr(k); },0);
+    else if(k) setTimeout(()=>toast('O modelo "'+k.modelo+'" não existe mais em Modelos.'),0); }
+  function preencherCtr(k){
+    const d=k.dados||{}, raw=d._raw, set=(id,v)=>{ const e=$('#'+id); if(e&&v!=null){ if(e.type==='checkbox') e.checked=!!v; else e.value=v; } };
+    const num=t=>{ const m=String(t||'').match(/[\d.]+,\d{2}/); return m?Number(m[0].replace(/\./g,'').replace(',','.')):0; };
+    const iso=t=>{ const m=String(t||'').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m?`${m[3]}-${m[2]}-${m[1]}`:''; };
+    let itens;
+    if(raw){ Object.entries(raw.campos||{}).forEach(([id,v])=>set(id,v)); itens=raw.itens||[]; if(raw.cidade) $('#dCid').value=raw.cidade; if(raw.data) $('#dData').value=raw.data; if(raw.antec!=null) set('dAntec',raw.antec); }
+    else {
+      Object.keys(d).forEach(t=>{ if(typeof d[t]==='string' && $('#c_'+t) && !['entrada','venc_entrada','n_parcelas','valor_parcela','venc_parcela1','desconto','forma_pagamento'].includes(t)) set('c_'+t,d[t]); });
+      set('c_numero_contrato',d.numero_contrato||k.numero||''); if(d.cidade) $('#dCid').value=d.cidade;
+      set('c_desconto',num(d.desconto)); set('c_entrada',num(d.entrada)); set('c_venc_entrada',iso(d.venc_entrada)); set('c_n_parcelas',parseInt(d.n_parcelas)||0);
+      if(iso(d.venc_parcela1)) set('c_venc_parcela1',iso(d.venc_parcela1)); set('c_forma_pagamento',d.forma_pagamento||'');
+      itens=(d.itens||[]).map(x=>({descricao:x.descricao||'',fundamentacao:x.fundamentacao||'',valor:num(x.valor)}));
+    }
+    if($('#cItens') && itens){ $('#cItens tbody').innerHTML=''; itens.forEach(it=>{ $('#cAddItem').click(); const tr=[...document.querySelectorAll('#cItens tbody tr')].pop(), i=tr.querySelectorAll('input'); i[0].value=it.descricao||''; i[1].value=it.fundamentacao||''; i[2].value=it.valor||''; }); if(!itens.length) $('#cAddItem').click(); }
+    ['c_desconto','c_forma_pagamento','c_forma_entrada'].forEach(id=>{ const e=$('#'+id); if(e){ e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); } });
+    const L=lancsDoContrato(k), fixos=L.filter(l=>l.pago || (l.efi_charge_id && !['canceled','expired'].includes(l.boleto_status)));
+    const av=document.createElement('div'); av.className='card'; av.style.cssText='background:#eef4ff;border:1px solid #b7cdf5;margin:0 0 12px;padding:10px 14px;font-size:13px';
+    av.innerHTML=`<b>Editando o contrato ${esc(k.numero||'')}.</b> Ao salvar, o contrato é atualizado (não cria outro)${L.length?' e as parcelas em aberto no financeiro são refeitas com os novos valores':''}.${fixos.length?` <b>${fixos.length} parcela(s) já paga(s) ou com boleto emitido</b> ficam como estão.`:''} <a style="cursor:pointer;text-decoration:underline" onclick="S.view='p_contratos';render()">Cancelar edição</a>`;
+    $('#dCtrBox').prepend(av);
+    $('#dSalvar').textContent='💾 Salvar alterações'; $('#dSalvar').title='Atualiza o contrato e refaz as parcelas em aberto, sem gerar documento';
+    $('#dLanc').checked = L.length>0 || !k.total; modalSujo=false;
+  }
   var procTipo='geral';
   function juizo(v){ return !v ? '' : /^ju[ií]zo/i.test(v) ? v : (/^(juizado|n[uú]cleo|posto|cejusc|tribunal)/i.test(v)?'Juízo do ':'Juízo da ')+v; }
   function objetoProc(validar){ procTipo=procTipo||'geral';
@@ -1096,6 +1123,7 @@ VIEWS.p_documentos = () => {
         entrada:brl(ent),venc_entrada:ent?fdata($('#c_venc_entrada').value):'—',n_parcelas:n?String(n):'—',valor_parcela:n?(n>1&&Math.abs(vu-vp)>0.004?`${brl(vp)} (a última de ${brl(vu)})`:brl(vp)):'—',venc_parcela1:n?(/cart/i.test($('#c_forma_pagamento').value)?'conforme fatura do cartão de crédito':fdata($('#c_venc_parcela1').value)):'—',forma_pagamento:'', _fe:'', _ne:1, _fp:$('#c_forma_pagamento').value.trim(),
         _tot:tot,_ent:ent,_n:n,_vp:vp,_vu:vu,_ve:$('#c_venc_entrada').value,_v1:/cart/i.test($('#c_forma_pagamento').value)?(addMeses($('#dData').value||hoje(),1)):$('#c_venc_parcela1').value});
     }
+    d._raw={campos:Object.fromEntries([...document.querySelectorAll('#dCtrBox [id^=c_]')].filter(e=>'value' in e).map(e=>[e.id,e.type==='checkbox'?e.checked:e.value])), itens:$('#cItens')?itensDigitados():[], cidade:$('#dCid').value, data:$('#dData').value, antec:$('#dAntec')?$('#dAntec').checked:null};
     if(d._tot!=null){ // entrada com forma própria e/ou parcelada
       const fe=($('#c_forma_entrada')?.value||'').trim(), fp=d._fp, ne=Math.max(1,Math.min(24,Math.round(Number($('#c_n_entrada')?.value)||1)));
       d._fe=fe||fp; d._ne=d._ent>0?ne:1;
@@ -1142,11 +1170,22 @@ VIEWS.p_documentos = () => {
     toast(arquivos.length+' documento(s) gerado(s).');
   }
   async function registrarContrato(m, d){
+    const kEd = editId ? S.contratos.find(x=>x.id===editId) : null;
     // evita duplicar quando o mesmo contrato é gerado de novo (Word e depois PDF)
-    if(d.numero_contrato && S.contratos.some(k=>k.numero===d.numero_contrato && k.cliente_id===cli.id && k.modelo===m.nome)) return;
+    if(!kEd && d.numero_contrato && S.contratos.some(k=>k.numero===d.numero_contrato && k.cliente_id===cli.id && k.modelo===m.nome)) return;
     const pid=$('#dProc').value||null;
     const {_tot,_ent,_n,_vp,_vu,_ve,_v1,_fe,_ne,_fp,itens,...resto}=d;
-    const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
+    const reg={cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null};
+    let ins, manter=[];
+    if(kEd){
+      await q(sb.from('contratos').update(reg).eq('id',kEd.id)); Object.assign(kEd,reg); ins=[kEd];
+      if(ehDono() && $('#dLanc').checked){
+        const L=lancsDoContrato(kEd); manter=L.filter(l=>l.pago || (l.efi_charge_id && !['canceled','expired'].includes(l.boleto_status)));
+        const apagar=L.filter(l=>!manter.includes(l)).map(l=>l.id);
+        if(apagar.length){ await q(sb.from('lancamentos').delete().in('id',apagar)); S.lanc=S.lanc.filter(l=>!apagar.includes(l.id)); }
+        if(manter.length){ await q(sb.from('lancamentos').update({numero_contrato:reg.numero,cliente_id:cli.id,processo_id:pid}).in('id',manter.map(l=>l.id))); manter.forEach(l=>Object.assign(l,{numero_contrato:reg.numero,cliente_id:cli.id,processo_id:pid})); }
+      } else { const ls=(S.lanc||[]).filter(l=>l.contrato_id===kEd.id); if(ls.length){ await q(sb.from('lancamentos').update({numero_contrato:reg.numero}).eq('contrato_id',kEd.id)); ls.forEach(l=>l.numero_contrato=reg.numero); } }
+    } else { ins=await q(sb.from('contratos').insert(reg).select()); S.contratos.unshift(ins[0]); }
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
       const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,forma_pagamento:window.formaPg?window.formaPg(_fp):null,antecipacao:/cart/i.test(_fp||'')&&$('#dAntec')?.checked!==false,obs:'Contrato nº '+(d.numero_contrato||'')};
@@ -1157,7 +1196,10 @@ VIEWS.p_documentos = () => {
       const g=_n>1?uuid():null;
       for(let i=0;i<_n;i++){ const v=addMeses(_v1,i); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:(i===_n-1&&_vu?_vu:_vp),data:v,vencimento:v,grupo_id:g,parcela:_n>1?i+1:null,total_parcelas:_n>1?_n:null}); }
       if(!rows.length){ const v=_v1||$('#dData').value||hoje(); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:_tot,data:v,vencimento:v}); }
-      if(rows.length){ const r=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=r.concat(S.lanc); toast(`${rows.length} lançamento(s) de honorários criados no financeiro.`); }
+      // na edição, parcelas já pagas ou com boleto emitido ficam como estão e não são recriadas
+      const mes=x=>(x.vencimento||x.data||'').slice(0,7), ehEnt=x=>/· entrada/.test(x.descricao||'');
+      manter.forEach(l=>{ const i=rows.findIndex(r=>ehEnt(r)===ehEnt(l) && mes(r)===mes(l)); if(i>=0) rows.splice(i,1); });
+      if(rows.length){ const r=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=r.concat(S.lanc); toast(`${rows.length} lançamento(s) de honorários ${kEd?'refeitos':'criados'} no financeiro.`+(manter.length?` ${manter.length} pago(s)/com boleto mantido(s).`:'')); }
     }
   }
   const formaCartao=()=>{ const f=$('#c_forma_pagamento'); if(!f) return; const cart=/cart/i.test(f.value), cartE=/cart/i.test($('#c_forma_entrada')?.value||''); $('#dAntecW')?.classList.toggle('hidden',!(cart||cartE)); { const ne=Number($('#c_n_entrada')?.value)||1, ent=Number($('#c_entrada')?.value)||0, i=$('#cNEntInfo'); if(i) i.textContent = ne>1&&ent>0 ? `${ne}x de ${brl(Math.round(ent/ne*100)/100)}`+(cartE?' · recebimento mês a mês, a partir de 30 dias':'') : ''; } const v1=$('#c_venc_parcela1'); if(v1){ v1.disabled=cart; v1.style.background=cart?'#f4f5f7':''; v1.title=cart?'No cartão, as parcelas seguem a fatura do cliente':''; } };
@@ -1168,9 +1210,9 @@ VIEWS.p_documentos = () => {
     let d; try{ d=dadosDoc(); }catch(e){ $('#dErr').textContent=e.message; return; }
     if(d.itens && !d.itens.length && ctrTags.has('itens')){ $('#dErr').textContent='Inclua pelo menos um item de honorários.'; return; }
     const m=byId(S.modelos,ctr);
-    if(d.numero_contrato && S.contratos.some(k=>k.numero===d.numero_contrato && k.cliente_id===cli.id && k.modelo===m.nome)){ $('#dErr').textContent='Este contrato (nº '+d.numero_contrato+') já está salvo.'; return; }
+    if(!editId && d.numero_contrato && S.contratos.some(k=>k.numero===d.numero_contrato && k.cliente_id===cli.id && k.modelo===m.nome)){ $('#dErr').textContent='Este contrato (nº '+d.numero_contrato+') já está salvo.'; return; }
     const b=$('#dSalvar'); b.disabled=true;
-    try{ await registrarContrato(m, d); modalSujo=false; toast('Contrato salvo'+(ehDono()&&$('#dLanc')?.checked&&d._tot>0?' e lançamentos criados no financeiro.':'.')); }
+    try{ const era=editId; await registrarContrato(m, d); modalSujo=false; if(era){ editId=null; toast('Contrato atualizado.'); S.view='p_contratos'; render(); } else toast('Contrato salvo'+(ehDono()&&$('#dLanc')?.checked&&d._tot>0?' e lançamentos criados no financeiro.':'.')); }
     catch(e){ $('#dErr').textContent='Falha ao salvar: '+(e.message||e); }
     finally{ b.disabled=false; } };
   $('#dWord').onclick=()=>gerar(false);
@@ -1209,7 +1251,7 @@ VIEWS.p_contratos = () => {
     if(fin){ const L=lancsDoContrato(k), rec=L.filter(l=>l.pago).reduce((a,l)=>a+Number(l.valor),0), ab=L.filter(l=>!l.pago).reduce((a,l)=>a+Number(l.valor),0); abertoTot+=ab;
       finCols=`<td class="num">${k.total?brl(k.total):''}</td><td class="num">${rec?brl(rec):'<span class="muted">—</span>'}</td><td class="num ${ab&&L.some(l=>!l.pago&&(l.vencimento||l.data)<hoje())?'neg':''}">${ab?brl(ab):'<span class="muted">—</span>'}</td>`; }
     return `<tr><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${pillCtr(k)}</td><td>${k.cliente_id?`<a href="#" onclick="event.preventDefault();abrirCliente('${k.cliente_id}')">${esc(nomeCli(k.cliente_id))}</a>`:''}<br><span class="muted" style="font-size:12px">${esc(k.modelo||'')}</span></td><td>${esc(k.dados?.objeto||'')}</td>${finCols}
-    <td class="num" style="white-space:nowrap"><button class="btn sm" onclick="ctrArquivo('${k.id}',false)">Word</button> <button class="btn sm" onclick="ctrArquivo('${k.id}',true)">PDF</button> ${ed?`<button class="btn sm" onclick="ctrEditar('${k.id}')">Editar</button>`:''} ${ehDono()?`<button class="btn sm danger" onclick="ctrExcluir('${k.id}')">Excluir</button>`:''}</td></tr>`; }).join('');
+    <td class="num" style="white-space:nowrap"><button class="btn sm" onclick="ctrArquivo('${k.id}',false)">Word</button> <button class="btn sm" onclick="ctrArquivo('${k.id}',true)">PDF</button> ${ed?`<button class="btn sm" onclick="ctrEditar('${k.id}')">Editar</button> <button class="btn sm" onclick="ctrReabrir('${k.id}')" title="Alterar cliente, processo, itens, valores, entrada, parcelas e forma de pagamento">Valores</button>`:''} ${ehDono()?`<button class="btn sm danger" onclick="ctrExcluir('${k.id}')">Excluir</button>`:''}</td></tr>`; }).join('');
   $('#view').innerHTML = `<div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
     <input id="ctrB" placeholder="Buscar nº, cliente, objeto..." value="${esc(CTRF.busca)}" style="min-width:260px">
     ${[['','Todos',S.contratos.length],['ativo','Ativos',cont('ativo')],['suspenso','Suspensos',cont('suspenso')],['encerrado','Encerrados',cont('encerrado')]].map(([v,t,n])=>`<button class="btn sm ${CTRF.sit===v?'pri':''}" onclick="CTRF.sit='${v}';render()">${t} (${n})</button>`).join('')}
@@ -1269,7 +1311,7 @@ window.ctrEditar = id => {
   <div class="fgrid"><label class="f"><span>Situação</span><select id="ceSit">${Object.entries(SIT_CTR).map(([v,[t]])=>`<option value="${v}" ${(k.situacao||'ativo')===v?'selected':''}>${t}</option>`).join('')}</select></label>${fixos.concat(outros).map(inp).join('')}</div>
   ${itens.length?`<h4 style="margin:12px 0 6px">Itens de honorários</h4>${itens.map((it,i)=>`<div class="fgrid"><label class="f"><span>Item ${i+1}</span><input data-i="${i}" data-c="descricao" value="${esc(it.descricao||'')}"></label><label class="f"><span>Fundamentação · ${esc(it.valor||'')}</span><input data-i="${i}" data-c="fundamentacao" value="${esc(it.fundamentacao||'')}"></label></div>`).join('')}<p class="muted" style="font-size:12px">Valores e parcelas não mudam aqui, porque já geraram lançamentos no financeiro. Para outros ajustes, baixe em Word e edite.</p>`:''}
   <div class="err" id="ceErr"></div>
-  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn" id="ceWord">Salvar e baixar Word</button><button class="btn pri" id="ceOk">Salvar</button></div>`,{largo:true});
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn" onclick="ctrReabrir('${k.id}')" title="Alterar itens, valores, entrada, parcelas e forma de pagamento">Alterar valores e parcelas</button><button class="btn" id="ceWord">Salvar e baixar Word</button><button class="btn pri" id="ceOk">Salvar</button></div>`,{largo:true});
   const salvar=async()=>{
     const nd=JSON.parse(JSON.stringify(d));
     document.querySelectorAll('#modalBox [data-t]').forEach(el=>nd[el.dataset.t]=el.value.trim());
