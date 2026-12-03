@@ -988,7 +988,7 @@ VIEWS.p_documentos = () => {
   </div></div>
   <div class="card" style="margin-top:14px"><div class="row"><span class="grow" id="dResumo" class="muted"></span>
     <label class="chk" style="margin:0 12px 0 0" id="dLancW"><input type="checkbox" id="dLanc" checked> Lançar honorários do contrato no financeiro</label>
-    <button class="btn" id="dAss" title="Gera o PDF e cria o link para o cliente assinar eletronicamente">✍ Enviar para assinatura</button><button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
+    <button class="btn" id="dSalvar" title="Registra o contrato e os lançamentos no financeiro sem gerar o documento (ex.: contrato antigo, feito fora do sistema)">💾 Salvar sem gerar documento</button><button class="btn" id="dAss" title="Gera o PDF e cria o link para o cliente assinar eletronicamente">✍ Enviar para assinatura</button><button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Cada documento sai num arquivo Word separado, idêntico ao modelo. O PDF é convertido pelo próprio Word on-line, no seu OneDrive; na primeira vez a Microsoft pede login e autorização.</p><div class="err" id="dErr"></div></div>`;
   let cli=null;
   const setCli=c=>{ cli=c; const info=$('#dCliInfo');
@@ -1141,7 +1141,7 @@ VIEWS.p_documentos = () => {
     const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
-      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,antecipacao:/cart/i.test(d.forma_pagamento||'')&&$('#dAntec')?.checked!==false,obs:'Contrato nº '+(d.numero_contrato||'')};
+      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,forma_pagamento:window.formaPg?window.formaPg(d.forma_pagamento):null,antecipacao:/cart/i.test(d.forma_pagamento||'')&&$('#dAntec')?.checked!==false,obs:'Contrato nº '+(d.numero_contrato||'')};
       const rows=[];
       if(_ent>0) rows.push({...base,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:_ent,data:_ve,vencimento:_ve});
       const g=_n>1?uuid():null;
@@ -1153,6 +1153,16 @@ VIEWS.p_documentos = () => {
   const formaCartao=()=>{ const f=$('#c_forma_pagamento'); if(!f) return; const cart=/cart/i.test(f.value); $('#dAntecW')?.classList.toggle('hidden',!cart); const v1=$('#c_venc_parcela1'); if(v1){ v1.disabled=cart; v1.style.background=cart?'#f4f5f7':''; v1.title=cart?'No cartão, as parcelas seguem a fatura do cliente':''; } };
   document.addEventListener('input',e=>{ if(e.target.id==='c_forma_pagamento') formaCartao(); });
   document.addEventListener('change',e=>{ if(e.target.id==='c_forma_pagamento') formaCartao(); });
+  $('#dSalvar').onclick=async()=>{ $('#dErr').textContent='';
+    const ctr=document.querySelector('input[name=dCtr]:checked')?.value; if(!ctr){ $('#dErr').textContent='Escolha o modelo de contrato para salvar as informações.'; return; }
+    let d; try{ d=dadosDoc(); }catch(e){ $('#dErr').textContent=e.message; return; }
+    if(d.itens && !d.itens.length && ctrTags.has('itens')){ $('#dErr').textContent='Inclua pelo menos um item de honorários.'; return; }
+    const m=byId(S.modelos,ctr);
+    if(d.numero_contrato && S.contratos.some(k=>k.numero===d.numero_contrato && k.cliente_id===cli.id && k.modelo===m.nome)){ $('#dErr').textContent='Este contrato (nº '+d.numero_contrato+') já está salvo.'; return; }
+    const b=$('#dSalvar'); b.disabled=true;
+    try{ await registrarContrato(m, d); modalSujo=false; toast('Contrato salvo'+(ehDono()&&$('#dLanc')?.checked&&d._tot>0?' e lançamentos criados no financeiro.':'.')); }
+    catch(e){ $('#dErr').textContent='Falha ao salvar: '+(e.message||e); }
+    finally{ b.disabled=false; } };
   $('#dWord').onclick=()=>gerar(false);
   $('#dPdf').onclick=()=>gerar(true);
   $('#dAss').onclick=()=>gerar('assinar');
