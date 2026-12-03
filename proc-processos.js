@@ -147,13 +147,19 @@ window.formProcesso = (id, pre={}) => {
   $('#xEtqNova').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#xEtqAdd').click(); } };
   const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,monitorar_djen:$('#xMon').checked,obs:$('#xObs').value,status:$('#xSt').value,numeros_vinculados:$('#xVinc').value});
   if($('#xNovoCli')) $('#xNovoCli').onclick=()=>{ const st=estado(); formCliente(null, novo=>formProcesso(id, Object.assign(st,{cliente_id:novo.id}))); };
-  $('#xNum').onblur=()=>{ const v=mascaraCNJ($('#xNum').value.trim()); $('#xNum').value=v; $('#xErr').textContent = v && !validarCNJ(v) ? 'Atenção: o dígito verificador deste número não confere. Confira antes de salvar.' : ''; };
+  // número: confere o dígito verificador e avisa na hora se o processo já está cadastrado
+  const msgDupProc = r => `⚠ Este número já está cadastrado${r.vinculado?' como número vinculado':''} no processo de <b>${esc(nomeCli(r.processo.cliente_id))}</b>${r.vinculado?' ('+esc(r.processo.numero||'')+')':''}. <button type="button" class="btn sm" id="xDupAbrir">Abrir esse processo</button>`;
+  $('#xNum').onblur=()=>{ const v=mascaraCNJ($('#xNum').value.trim()); $('#xNum').value=v; const r=processoComNumero(S.processos,v,id);
+    if(r){ $('#xErr').innerHTML=msgDupProc(r); $('#xDupAbrir').onclick=()=>{ modalSujo=false; fecharModal(); abrirProcesso(r.processo.id); }; toast('Processo já cadastrado.'); return; }
+    $('#xErr').textContent = v && !validarCNJ(v) ? 'Atenção: o dígito verificador deste número não confere. Confira antes de salvar.' : ''; };
   $('#xOk').onclick = async () => {
     const st=estado();
     const row={numero:mascaraCNJ(st.numero.trim())||null,cliente_id:st.cliente_id||null,acao:st.acao.trim()||null,descricao:st.acao.trim()||null,polo:st.polo.trim()||null,parte_contraria:st.parte_contraria.trim()||null,sistema:st.sistema,tribunal:st.tribunal.trim()||null,comarca:st.comarca.trim()||null,vara:st.vara.trim()||null,distribuicao:st.distribuicao||null,valor_causa:st.valor_causa===''?null:Number(st.valor_causa),etiquetas:st.etiquetas,segredo:st.segredo,monitorar_djen:!!st.monitorar_djen,obs:st.obs.trim()||null,status:st.status,numeros_vinculados:(st.numeros_vinculados||'').split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>{ const [n,...t]=s.split('|'); return mascaraCNJ(n.trim())+(t.length?' | '+t.join('|').trim():''); }),updated_at:new Date().toISOString()};
     if(!row.cliente_id){ $('#xErr').textContent='Escolha o cliente.'; return; }
     if(!row.acao){ $('#xErr').textContent='Informe a ação / classe.'; return; }
-    if(row.numero){ const dup=S.processos.find(x=>x.id!==id && (x.numero||'').replace(/\D/g,'')===row.numero.replace(/\D/g,'')); if(dup){ $('#xErr').textContent='Este número já está cadastrado ('+nomeCli(dup.cliente_id)+').'; return; } }
+    // não deixa cadastrar o mesmo processo duas vezes (o banco também impede)
+    const dupP=processoComNumero(S.processos,row.numero,id);
+    if(dupP && (!dupP.vinculado || !id)){ $('#xErr').innerHTML='Não é possível salvar. '+msgDupProc(dupP); $('#xDupAbrir').onclick=()=>{ modalSujo=false; fecharModal(); abrirProcesso(dupP.processo.id); }; toast('Processo já cadastrado.'); return; }
     let pid=id;
     if(id){ await q(sb.from('processos').update(row).eq('id',id)); Object.assign(p,row); }
     else { const d=await q(sb.from('processos').insert(row).select()); S.processos.push(d[0]); pid=d[0].id; }
