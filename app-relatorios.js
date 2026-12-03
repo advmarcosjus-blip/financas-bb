@@ -321,7 +321,7 @@ window.formFav = id => {
 };
 
 /* ---------- RELATÓRIOS ---------- */
-const novoFiltro = (extra={}) => Object.assign({ preset:'mes', de:'', ate:'', regime:'vencimento', escopo:'atual', tipo:'', sit:'', cats:[], contas:[], favs:[], clis:[], procs:[], nat:'', busca:'', vmin:'', vmax:'', parc:'', agrupar:'categoria', transf:false, ordem:'data' }, extra);
+const novoFiltro = (extra={}) => Object.assign({ preset:'mes', de:'', ate:'', regime:'vencimento', escopo:'atual', tipo:'', sit:'', cats:[], contas:[], favs:[], clis:[], procs:[], nat:'', busca:'', vmin:'', vmax:'', parc:'', nf:'', agrupar:'categoria', transf:false, ordem:'data' }, extra);
 const FILTRO_PADRAO = {rel:{}, lanc:{transf:true, ordem:'data_desc'}, pend:{preset:'tudo', regime:'vencimento', sit:'aberto', ordem:'data'}};
 const RF = novoFiltro();
 const LF = novoFiltro(FILTRO_PADRAO.lanc);
@@ -330,7 +330,7 @@ const FILTROS = {rel:RF, lanc:LF, pend:PDF};
 const VIEW_DO = {rel:'relatorios', lanc:'lancamentos', pend:'pendentes'};
 function nFiltros(ctx){ const F=FILTROS[ctx], P=novoFiltro(FILTRO_PADRAO[ctx]); let n=0;
   ['tipo','sit','nat','busca','vmin','vmax','parc'].forEach(k=>{ if(F[k]!==P[k]) n++; });
-  ['cats','contas','favs','clis','procs'].forEach(k=>{ if(F[k].length) n++; });
+  ['cats','contas','favs','clis','procs'].forEach(k=>{ if(F[k].length) n++; }); if(F.nf) n++;
   if(F.escopo!=='atual') n++; if(F.preset!==P.preset) n++; return n; }
 function periodoPreset(p, F=RF){
   const h=hoje(), m=S.mes, y=m.slice(0,4), fimMes=x=>{ const [a,b]=x.split('-').map(Number); return x+'-'+String(new Date(a,b,0).getDate()).padStart(2,'0'); };
@@ -369,6 +369,7 @@ function relDados(RF=FILTROS.rel){
   if(RF.vmin!=='') L=L.filter(l=>Number(l.valor)>=Number(RF.vmin));
   if(RF.vmax!=='') L=L.filter(l=>Number(l.valor)<=Number(RF.vmax));
   if(RF.parc==='sim') L=L.filter(l=>l.total_parcelas>1); else if(RF.parc==='nao') L=L.filter(l=>!(l.total_parcelas>1));
+  if(RF.nf==='pend') L=L.filter(nfPendente);
   if(RF.busca){ const b=RF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+(l.obs||'')+' '+nomeFav(l.favorecido_id)+' '+nomeCli(l.cliente_id)+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)); }
   const o = RF.ordem;
   L.sort((a,b)=> o==='valor' ? Number(b.valor)-Number(a.valor) : o==='desc' ? a.descricao.localeCompare(b.descricao) : o==='data_desc' ? (ref(b)||'').localeCompare(ref(a)||'') : (ref(a)||'').localeCompare(ref(b)||''));
@@ -423,6 +424,7 @@ function relResumoTexto(de,ate,RF=FILTROS.rel){
   if(RF.procs.length) p.push('processos: '+RF.procs.map(c=>c==='∅'?'sem processo':(byId(S.processos,c)?.numero||'processo')).join(', '));
   if(RF.vmin!==''||RF.vmax!=='') p.push('valor '+(RF.vmin!==''?'a partir de '+brl(RF.vmin):'')+(RF.vmin!==''&&RF.vmax!==''?' e ':'')+(RF.vmax!==''?'até '+brl(RF.vmax):''));
   if(RF.parc) p.push(RF.parc==='sim'?'só parcelados':'só à vista');
+  if(RF.nf==='pend') p.push('só com NF pendente');
   if(RF.busca) p.push(`busca "${RF.busca}"`);
   return p.join(' · ');
 }
@@ -453,6 +455,7 @@ function painelFiltros(ctx){
       ${temEsc?multiSel('procs','Processos',procsOpt,ctx):''}
       <span class="muted">Valor de</span><input type="number" step="0.01" min="0" data-fid="vmin-${ctx}" value="${RF.vmin}" placeholder="mín." style="width:95px" onchange="relSet('vmin',this.value,'${ctx}')"><span class="muted">a</span><input type="number" step="0.01" min="0" data-fid="vmax-${ctx}" value="${RF.vmax}" placeholder="máx." style="width:95px" onchange="relSet('vmax',this.value,'${ctx}')">
       <select onchange="relSet('parc',this.value,'${ctx}')"><option value="">Parcelados e à vista</option><option value="sim" ${RF.parc==='sim'?'selected':''}>Só parcelados</option><option value="nao" ${RF.parc==='nao'?'selected':''}>Só à vista</option></select>
+      ${temEsc?`<select onchange="relSet('nf',this.value,'${ctx}')" title="Receitas declaradas, já recebidas, sem nota fiscal emitida"><option value="">Com e sem NF pendente</option><option value="pend" ${RF.nf==='pend'?'selected':''}>Só NF pendente</option></select>`:''}
       <input data-fid="busca-${ctx}" placeholder="Buscar descrição, favorecido, nº do processo..." value="${esc(RF.busca)}" oninput="FILTROS['${ctx}'].busca=this.value;relAtualizar('${ctx}')" style="min-width:240px">
       ${pend?'':`<label class="chk" style="margin:0"><input type="checkbox" ${RF.transf?'checked':''} onchange="relSet('transf',this.checked,'${ctx}')"> Incluir transferências</label>`}
     </div>
@@ -533,7 +536,7 @@ VIEWS.relatorios = () => {
 };
 /* ===== Fluxo de caixa: saldo inicial + entradas − saídas = saldo final, só o que foi pago/recebido ===== */
 /* filtros de conteúdo (categoria, cliente, situação etc.): com eles ativos, o fluxo mostra só o movimento filtrado, sem saldo de conta */
-const relFiltroConteudo = RF => !!(RF.tipo||(RF.sit&&RF.sit!=='pago')||RF.cats.length||RF.favs.length||RF.clis.length||RF.nat||RF.procs.length||RF.vmin!==''||RF.vmax!==''||RF.parc||RF.busca);
+const relFiltroConteudo = RF => !!(RF.tipo||(RF.sit&&RF.sit!=='pago')||RF.cats.length||RF.favs.length||RF.clis.length||RF.nat||RF.procs.length||RF.vmin!==''||RF.vmax!==''||RF.parc||RF.nf||RF.busca);
 function fluxoDoRelatorio(RF, de, ate, escs){
   const Lc = relDados({...RF, regime:'caixa', sit: RF.sit==='aberto'||RF.sit==='vencido' ? RF.sit : ''}).L;
   const Lp = relDados({...RF, regime:'vencimento', sit: RF.sit==='pago' ? 'pago' : 'aberto'}).L.filter(l=>!l.pago);
