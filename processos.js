@@ -1141,7 +1141,7 @@ VIEWS.p_documentos = () => {
     const ins=await q(sb.from('contratos').insert({cliente_id:cli.id,processo_id:pid,numero:d.numero_contrato||null,modelo:m.nome,dados:Object.assign(resto,{itens}),total:_tot||null}).select()); S.contratos.unshift(ins[0]);
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
-      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,antecipacao:/cart/i.test(d.forma_pagamento||'')&&$('#dAntec')?.checked!==false,obs:'Contrato nº '+(d.numero_contrato||'')};
+      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,antecipacao:/cart/i.test(d.forma_pagamento||'')&&$('#dAntec')?.checked!==false,obs:'Contrato nº '+(d.numero_contrato||'')};
       const rows=[];
       if(_ent>0) rows.push({...base,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:_ent,data:_ve,vencimento:_ve});
       const g=_n>1?uuid():null;
@@ -1255,7 +1255,7 @@ window.ctrEditar = id => {
     document.querySelectorAll('#modalBox [data-t]').forEach(el=>nd[el.dataset.t]=el.value.trim());
     document.querySelectorAll('#modalBox [data-i]').forEach(el=>{ nd.itens[+el.dataset.i][el.dataset.c]=el.value.trim(); });
     const upd={dados:nd,numero:nd.numero_contrato||null,situacao:$('#ceSit').value};
-    await q(sb.from('contratos').update(upd).eq('id',k.id)); Object.assign(k,upd);
+    await q(sb.from('contratos').update(upd).eq('id',k.id)); Object.assign(k,upd); if(upd.numero!==undefined){ const ls=(S.lanc||[]).filter(l=>l.contrato_id===k.id); if(ls.length){ await q(sb.from('lancamentos').update({numero_contrato:upd.numero}).eq('contrato_id',k.id)); ls.forEach(l=>l.numero_contrato=upd.numero); } }
     modalSujo=false; fecharModal(); toast('Contrato atualizado.'); render();
   };
   $('#ceOk').onclick=salvar;
