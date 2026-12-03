@@ -92,6 +92,8 @@ tr:hover td{background:#fafbfc}
 .pill.wait{background:#fff4e0;color:var(--warn)}
 .pill.late{background:#fde8e8;color:var(--bad)}
 .pill.neu{background:#eef0f3;color:var(--ink2)}
+.pill.mon{background:#e8eefb;color:#1f3f8a}
+.pill.mon::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#2f6fe0;margin-right:5px;vertical-align:1px}
 .muted{color:var(--ink3)}
 .empty{padding:30px;text-align:center;color:var(--ink3)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
