@@ -27,8 +27,8 @@ window.formEtiqueta = id => {
     const n=$('#gNome').value.trim()||'Exemplo'; $('#gPrev').innerHTML=`<span class="pill" style="background:${cor}1f;color:${cor};border:1px solid ${cor}55">${esc(n)}</span>`; };
   $('#gNome').oninput=pinta; pinta();
   $('#gOk').onclick=async()=>{
-    const nome=$('#gNome').value.trim(); if(!nome){ $('#gErr').textContent='Informe o nome.'; return; }
-    if(S.etiquetas.some(x=>x.id!==id && x.nome.toLowerCase()===nome.toLowerCase())){ $('#gErr').textContent='Já existe uma etiqueta com esse nome.'; return; }
+    const nome=limpaEtq($('#gNome').value); if(!nome){ $('#gErr').textContent='Informe o nome.'; return; }
+    const igual=etiquetaIgual(S.etiquetas,nome,id); if(igual){ $('#gErr').textContent=`Já existe a etiqueta "${igual.nome}". Use a existente.`; return; }
     if(id){
       const antigo=e.nome;
       await q(sb.from('etiquetas').update({nome,cor}).eq('id',id));
