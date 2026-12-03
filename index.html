@@ -290,8 +290,11 @@ details.ms[open] summary{border-color:var(--accent)}
 
 <script>
 /* ================= CONFIGURAÇÃO ================= */
-const SUPABASE_URL = 'https://syqpzjrwjshwrusnbyeo.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_hvIQggVOZrFlMgBtYSr4lg_4nTIgq91';
+// O mesmo código serve os dois sites: o endereço decide qual banco usar.
+const AMB_TESTE = /\/sistema-bb-teste\//.test(location.pathname);
+const SUPABASE_URL = AMB_TESTE ? 'https://ayjmjiwzirswvfptmken.supabase.co' : 'https://syqpzjrwjshwrusnbyeo.supabase.co';
+const SUPABASE_ANON_KEY = AMB_TESTE ? 'sb_publishable_EFEMtLHcJ4cvn7eRPxTjWQ_ZJg-jF28' : 'sb_publishable_hvIQggVOZrFlMgBtYSr4lg_4nTIgq91';
+if(AMB_TESTE){ document.title='[TESTE] '+document.title; addEventListener('DOMContentLoaded',()=>{ const b=document.createElement('div'); b.textContent='AMBIENTE DE TESTE · dados fictícios'; b.style.cssText='position:fixed;bottom:0;left:0;right:0;z-index:99999;background:#c2410c;color:#fff;text-align:center;font:600 12px system-ui;padding:3px;pointer-events:none'; document.body.appendChild(b); }); }
 /* ================================================ */
 
 const VEIO_CONVITE = /type=invite/.test(location.hash);
