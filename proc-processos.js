@@ -1,21 +1,27 @@
 /* =====================================================================
    PROCESSOS
    ===================================================================== */
-const PF0 = () => ({busca:'', status:'', comarca:'', sistema:'', etqs:[], cliente:'', polo:'', tribunal:'', sigilo:'', monit:'', distDe:'', distAte:'', semAnd:'', prazo:'', numero:'', apenso:'', ordem:'dist_desc'});
+const PF0 = () => ({busca:'', status:'', comarca:'', sistema:'', etqs:[], cliente:'', polo:'', tribunal:'', sigilo:'', monit:'', distDe:'', distAte:'', semAnd:'', prazo:'', numero:'', apenso:'', ativ:'ativos', ordem:'dist_desc'});
 Object.assign(PF, PF0());
-function nAtivosPF(){ const P=PF0(); return Object.keys(P).filter(k=>!['busca','ordem'].includes(k) && JSON.stringify(PF[k])!==JSON.stringify(P[k])).length; }
+function nAtivosPF(){ const P=PF0(); return Object.keys(P).filter(k=>!['busca','ordem','ativ'].includes(k) && JSON.stringify(PF[k])!==JSON.stringify(P[k])).length; }
 VIEWS.p_processos = () => {
   if(PF.etiqueta){ PF.etqs=[PF.etiqueta]; PF.etiqueta=''; }
+  // compatibilidade: "ativos" era uma opção da situação; agora é o filtro Ativos / Encerrados
+  if(PF.status==='ativos'){ PF.ativ='ativos'; PF.status=''; }
+  if(PF.ativ===undefined) PF.ativ='ativos';
+  if(PF.status && PF.ativ && (PF.ativ==='ativos')!==procAtivo({status:PF.status})) PF.ativ=procAtivo({status:PF.status})?'ativos':'encerrados';
+  const nAt=S.processos.filter(procAtivo).length, nEnc=S.processos.length-nAt;
   const uniq = f => [...new Set(S.processos.map(f).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const comarcas=uniq(p=>p.comarca), tribunais=uniq(p=>p.tribunal), polos=uniq(p=>p.polo);
   const sel=(id,opts,v)=>`<select id="${id}">${opts.map(([k,t])=>`<option value="${esc(k)}" ${String(v)===String(k)?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
   const clis=S.clientes.filter(c=>procsDoCli(c.id).length).sort((a,b)=>a.nome.localeCompare(b.nome));
   $('#view').innerHTML = `<div class="filters">
     <input id="pfB" placeholder="Buscar nº, ação, cliente, parte contrária, vara..." value="${esc(PF.busca)}" style="min-width:300px">
+    <div class="seg" id="pfAtiv" title="Ativos: processos que ainda tramitam (em andamento, em grau de recurso, aguardando distribuição ou suspensos). Encerrados: arquivados/baixados ou encerrados.">${[['ativos',`Ativos (${nAt})`],['encerrados',`Encerrados (${nEnc})`],['','Todos']].map(([k,t])=>`<button type="button" data-a="${k}" class="${PF.ativ===k?'on':''}">${t}</button>`).join('')}</div>
     <span class="grow"></span><span class="muted" id="pfN"></span>
     <button class="btn" onclick="exportarProcessos('excel')">Exportar Excel</button><button class="btn" onclick="exportarProcessos('pdf')">PDF / imprimir</button></div>
   ${caixaFiltros('proc', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
-    ${sel('pfS',[['ativos','Ativos'],['','Todas as situações']].concat(Object.entries(STATUS_PROC)),PF.status)}
+    ${sel('pfS',[['','Todas as situações']].concat(Object.entries(STATUS_PROC).filter(([k])=>PF.ativ===''||(PF.ativ==='ativos')===procAtivo({status:k}))),PF.status)}
     ${sel('pfCl',[['','Todos os clientes']].concat(clis.map(c=>[c.id,nomeCliExib(c)])),PF.cliente)}
     ${sel('pfC',[['','Todas as comarcas']].concat(comarcas.map(c=>[c,c])),PF.comarca)}
     ${sel('pfT',[['','Todos os tribunais']].concat(tribunais.map(c=>[c,c])),PF.tribunal)}
@@ -35,7 +41,8 @@ VIEWS.p_processos = () => {
   const pintar=()=>{
     const sa=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); const b=sa(PF.busca).trim(), bd=b.replace(/\D/g,''), h=hoje();
     let P=S.processos.slice();
-    if(PF.status==='ativos') P=P.filter(procAtivo); else if(PF.status) P=P.filter(p=>p.status===PF.status);
+    if(PF.ativ==='ativos') P=P.filter(procAtivo); else if(PF.ativ==='encerrados') P=P.filter(p=>!procAtivo(p));
+    if(PF.status) P=P.filter(p=>p.status===PF.status);
     if(PF.cliente) P=P.filter(p=>p.cliente_id===PF.cliente);
     if(PF.comarca) P=P.filter(p=>p.comarca===PF.comarca);
     if(PF.tribunal) P=P.filter(p=>p.tribunal===PF.tribunal);
@@ -63,6 +70,8 @@ VIEWS.p_processos = () => {
   const liga={pfS:'status',pfCl:'cliente',pfC:'comarca',pfT:'tribunal',pfSi:'sistema',pfPo:'polo',pfPz:'prazo',pfSA:'semAnd',pfSg:'sigilo',pfMo:'monit',pfNu:'numero',pfAp:'apenso',pfD1:'distDe',pfD2:'distAte',pfO:'ordem'};
   Object.entries(liga).forEach(([id,k])=>{ if($('#'+id)) $('#'+id).onchange=()=>{ PF[k]=$('#'+id).value; pintar(); }; });
   if($('#pfE')) $('#pfE').onchange=()=>{ PF.etqs=msLer('pfE'); $('#pfE').previousElementSibling.textContent=PF.etqs.length?PF.etqs.length+' selecionada(s)':'Todas'; pintar(); };
+  // Ativos / Encerrados / Todos: a lista de situações acompanha a escolha
+  $('#pfAtiv').querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ PF.ativ=b.dataset.a; if(PF.status && PF.ativ && (PF.ativ==='ativos')!==procAtivo({status:PF.status})) PF.status=''; VIEWS.p_processos(); });
   $('#pfLimpa').onclick=()=>{ Object.assign(PF,PF0(),{busca:PF.busca}); VIEWS.p_processos(); };
   $('#pfB').oninput=()=>{ PF.busca=$('#pfB').value; pintar(); };
   pintar();
