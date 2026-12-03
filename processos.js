@@ -1590,6 +1590,8 @@ const DJEN_API = 'https://comunicaapi.pje.jus.br/api/v1/comunicacao';
 const PUBF0 = () => ({busca:'', tribunal:'', per:'', de:'', ate:'', venc:'', vde:'', vate:'', vinc:'', pres:false, cli:'', tipo:'', orgao:'', agenda:'', ord:'disp'});
 const PUBF = Object.assign({status:'nova'}, PUBF0());
 const oabsMonitoradas = () => lerPref('oabs_djen') || [{num:'161542', uf:'MG'}];
+const nomesMonitorados = () => lerPref('nomes_djen') || ['MARCOS VINICIUS BARBOSA LIMA'];
+const fontesDjen = () => oabsMonitoradas().map(o=>({f:`numeroOab=${encodeURIComponent(o.num)}&ufOab=${encodeURIComponent(o.uf)}`, rot:o.num+'/'+o.uf})).concat(nomesMonitorados().map(n=>({f:'nomeAdvogado='+encodeURIComponent(n), rot:n})));
 // feriados nacionais (fixos + Sexta-feira Santa) e recesso forense de 20/12 a 20/01
 function pascoa(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mes=Math.floor((h+l-7*m+114)/31),dia=((h+l-7*m+114)%31)+1; return new Date(y,mes-1,dia,12); }
 const _fer={};
@@ -1630,10 +1632,10 @@ window.buscarPublicacoes = async (silencioso=false) => {
   const ult = lerPref('djen_ultima_busca');
   const ini = ult ? addDias(ult,-2) : addDias(hoje(),-10), fim = hoje();
   let novos=0, erros=[];
-  for(const o of oabsMonitoradas()){
+  for(const o of fontesDjen()){
     let pagina=1, total=Infinity;
     while((pagina-1)*100 < total && pagina<=10){
-      let j; try{ const r=await fetch(`${DJEN_API}?numeroOab=${encodeURIComponent(o.num)}&ufOab=${encodeURIComponent(o.uf)}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push(o.num+'/'+o.uf+': '+e.message); break; }
+      let j; try{ const r=await fetch(`${DJEN_API}?${o.f}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push(o.rot+': '+e.message); break; }
       total=j.count||0; const itens=j.items||[];
       for(const it of itens){
         if(S.publicacoes.some(x=>x.djen_id===it.id)) continue;
@@ -1641,7 +1643,7 @@ window.buscarPublicacoes = async (silencioso=false) => {
         const sig = !!proc?.segredo || /segredo de justi[çc]a|sigilos/i.test(it.texto||'');
         const pz = sig ? null : extrairPrazo(it.texto);
         const pub={djen_id:it.id, data_disp:it.data_disponibilizacao, tribunal:it.siglaTribunal, orgao:it.nomeOrgao, tipo_comunicacao:it.tipoComunicacao, tipo_documento:it.tipoDocumento, classe:it.nomeClasse,
-          numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:o.num+'/'+o.uf,
+          numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:o.rot,
           prazo_dias: pz||5, prazo_presumido: !pz, status:'nova'};
         const ev=await criarEventoPub(pub); pub.evento_id=ev.id; pub.data_fim=ev.fim;
         const {data,error}=await sb.from('publicacoes').insert(pub).select();
@@ -1703,7 +1705,7 @@ VIEWS.p_publicacoes = () => {
     <div class="seg">${[['nova','Novas ('+n.nova+')'],['tratada','Tratadas'],['ignorada','Ignoradas'],['','Todas']].map(([k,v])=>`<button class="${PUBF.status===k?'on':''}" onclick="PUBF.status='${k}';VIEWS.p_publicacoes()">${v}</button>`).join('')}</div>
     <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
     <span class="muted" style="font-size:12.5px">${P.length} publicação(ões)</span>
-    <span class="grow"></span><span class="muted" style="font-size:12.5px">Última busca: ${isoBr(lerPref('djen_ultima_busca'))||'nunca'} · OAB ${oabsMonitoradas().map(o=>o.num+'/'+o.uf).join(', ')}</span>
+    <span class="grow"></span><span class="muted" style="font-size:12.5px">Última busca: ${isoBr(lerPref('djen_ultima_busca'))||'nunca'} · OAB ${oabsMonitoradas().map(o=>o.num+'/'+o.uf).join(', ')} e nome ${nomesMonitorados().join(', ')}</span>
     ${ehDono()?`<button class="btn" onclick="formOabs()">OABs</button>`:''}<button class="btn pri" id="pbBuscar">Buscar agora</button></div>
   ${caixaFiltros('pub', avancados, ativos)}
   ${P.map(cardPub).join('') || `<div class="card empty">${PUBF.status==='nova'&&!ativos?'Nenhuma publicação nova. Clique em "Buscar agora".':'Nenhuma publicação com esses filtros.'}</div>`}`;
