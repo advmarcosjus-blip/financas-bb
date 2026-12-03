@@ -1,7 +1,7 @@
 /* =====================================================================
    PROCESSOS
    ===================================================================== */
-const PF0 = () => ({busca:'', status:'', comarca:'', sistema:'', etqs:[], cliente:'', polo:'', tribunal:'', sigilo:'', distDe:'', distAte:'', semAnd:'', prazo:'', numero:'', ordem:'dist_desc'});
+const PF0 = () => ({busca:'', status:'', comarca:'', sistema:'', etqs:[], cliente:'', polo:'', tribunal:'', sigilo:'', monit:'', distDe:'', distAte:'', semAnd:'', prazo:'', numero:'', ordem:'dist_desc'});
 Object.assign(PF, PF0());
 function nAtivosPF(){ const P=PF0(); return Object.keys(P).filter(k=>!['busca','ordem'].includes(k) && JSON.stringify(PF[k])!==JSON.stringify(P[k])).length; }
 VIEWS.p_processos = () => {
@@ -25,6 +25,7 @@ VIEWS.p_processos = () => {
     ${sel('pfPz',[['','Com ou sem prazos'],['pend','Com prazo pendente'],['atras','Com prazo atrasado'],['sem','Sem nada na agenda']],PF.prazo)}
     ${sel('pfSA',[['','Qualquer andamento'],['30','Sem andamento há 30+ dias'],['60','Há 60+ dias'],['90','Há 90+ dias'],['180','Há 180+ dias'],['365','Há 1 ano ou mais']],PF.semAnd)}
     ${sel('pfSg',[['','Com e sem sigilo'],['sim','Só em segredo de justiça'],['nao','Sem segredo']],PF.sigilo)}
+    ${sel('pfMo',[['','Monitorados e não monitorados'],['sim','Só monitorados no DJEN'],['nao','Não monitorados']],PF.monit)}
     ${sel('pfNu',[['','Qualquer número'],['sem','Sem número'],['inval','Número inválido']],PF.numero)}
     <span class="muted">Distribuídos de</span><input type="date" id="pfD1" value="${PF.distDe}"><span class="muted">a</span><input type="date" id="pfD2" value="${PF.distAte}">
     <span class="muted">Ordenar</span>${sel('pfO',[['dist_desc','Distribuição mais recente'],['dist','Distribuição mais antiga'],['and','Último andamento'],['cliente','Cliente (A-Z)'],['numero','Número']],PF.ordem)}
@@ -41,6 +42,7 @@ VIEWS.p_processos = () => {
     if(PF.polo) P=P.filter(p=>p.polo===PF.polo);
     if(PF.etqs.length) P=P.filter(p=>PF.etqs.some(e=>(p.etiquetas||[]).includes(e)));
     if(PF.sigilo) P=P.filter(p=>!!p.segredo===(PF.sigilo==='sim'));
+    if(PF.monit) P=P.filter(p=>!!p.monitorar_djen===(PF.monit==='sim'));
     if(PF.numero==='sem') P=P.filter(p=>!p.numero); else if(PF.numero==='inval') P=P.filter(p=>p.numero&&!validarCNJ(p.numero));
     if(PF.distDe) P=P.filter(p=>p.distribuicao&&p.distribuicao>=PF.distDe);
     if(PF.distAte) P=P.filter(p=>p.distribuicao&&p.distribuicao<=PF.distAte);
@@ -52,11 +54,11 @@ VIEWS.p_processos = () => {
     P.sort(PF.ordem==='dist'?(a,b)=>dt(a).localeCompare(dt(b)):PF.ordem==='and'?(a,b)=>ua(b).localeCompare(ua(a)):PF.ordem==='cliente'?(a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)):PF.ordem==='numero'?(a,b)=>(a.numero||'~').localeCompare(b.numero||'~'):(a,b)=>dt(b).localeCompare(dt(a)));
     $('#pfN').textContent=P.length+' processo(s)'; PROC_FILTRADOS=P;
     $('#pfBody').innerHTML = P.map(p=>{ const u=ultimoAnd(p.id); const inval=p.numero&&!validarCNJ(p.numero);
-      return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td>${p.numero?`<b class="num-copiar" title="Clique para copiar" onclick="event.stopPropagation();copiar('${esc(p.numero)}')">${esc(p.numero)} <span class="muted" style="font-weight:400;font-size:11px">⧉</span></b>`:'<b>sem número</b>'}${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>' '+pillEtq(e)).join('')}</td>
+      return `<tr style="cursor:pointer" onclick="abrirProcesso('${p.id}')"><td>${p.numero?`<b class="num-copiar" title="Clique para copiar" onclick="event.stopPropagation();copiar('${esc(p.numero)}')">${esc(p.numero)} <span class="muted" style="font-weight:400;font-size:11px">⧉</span></b>`:'<b>sem número</b>'}${inval?' <span class="pill late" title="Dígito verificador não confere">nº inválido</span>':''}${p.segredo?' <span class="pill neu">sigilo</span>':''}${p.monitorar_djen?' <span class="pill mon" title="Publicações buscadas todo dia no DJEN">monitorado</span>':''}<br><span class="muted">${esc(p.acao||p.descricao||'')}</span>${(p.etiquetas||[]).map(e=>' '+pillEtq(e)).join('')}</td>
       <td>${esc(nomeCli(p.cliente_id))}</td><td>${esc(p.comarca||'')}${p.vara?'<br><span class="muted">'+esc(p.vara)+'</span>':''}</td><td>${esc(p.sistema||'')}${LINK_SISTEMA[p.sistema]?`<br><a class="btn sm" style="margin-top:4px" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="event.stopPropagation();${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir ${esc(p.sistema)}</a>`:''}</td>
       <td>${u?fdata(u.data)+'<br><span class="muted">'+esc(u.descricao.slice(0,50))+'</span>':'<span class="muted">—</span>'}</td><td>${pillStatus(p.status)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhum processo com esses filtros.</td></tr>';
   };
-  const liga={pfS:'status',pfCl:'cliente',pfC:'comarca',pfT:'tribunal',pfSi:'sistema',pfPo:'polo',pfPz:'prazo',pfSA:'semAnd',pfSg:'sigilo',pfNu:'numero',pfD1:'distDe',pfD2:'distAte',pfO:'ordem'};
+  const liga={pfS:'status',pfCl:'cliente',pfC:'comarca',pfT:'tribunal',pfSi:'sistema',pfPo:'polo',pfPz:'prazo',pfSA:'semAnd',pfSg:'sigilo',pfMo:'monit',pfNu:'numero',pfD1:'distDe',pfD2:'distAte',pfO:'ordem'};
   Object.entries(liga).forEach(([id,k])=>{ if($('#'+id)) $('#'+id).onchange=()=>{ PF[k]=$('#'+id).value; pintar(); }; });
   if($('#pfE')) $('#pfE').onchange=()=>{ PF.etqs=msLer('pfE'); $('#pfE').previousElementSibling.textContent=PF.etqs.length?PF.etqs.length+' selecionada(s)':'Todas'; pintar(); };
   $('#pfLimpa').onclick=()=>{ Object.assign(PF,PF0(),{busca:PF.busca}); VIEWS.p_processos(); };
@@ -84,7 +86,7 @@ VIEWS.p_processo = () => {
       ${campo('Ação / classe', esc(p.acao||''))}${campo('Sistema', esc(p.sistema||'') + (LINK_SISTEMA[p.sistema]?` <a class="btn sm" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="${p.numero?`copiar('${esc(p.numero)}');toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir no ${esc(p.sistema)}${p.numero?' (copia o número)':''}</a>`:''))}
       ${campo('Tribunal', esc(p.tribunal||''))}${campo('Comarca', esc(p.comarca||''))}${campo('Juízo / vara', esc(p.vara||''))}
       ${campo('Distribuição', fdata(p.distribuicao))}${campo('Valor da causa', p.valor_causa?brl(p.valor_causa):'')}
-      ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Etiquetas', (p.etiquetas||[]).map(pillEtq).join(' '))}${campo('Números vinculados', (p.numeros_vinculados||[]).map(v=>{ const [n,t]=v.split('|').map(s=>s.trim()); return `<b class="num-copiar" onclick="copiar('${esc(n)}')">${esc(n)} <span class="muted" style="font-size:11px">⧉</span></b>${t?' <span class="muted">'+esc(t)+'</span>':''}`; }).join('<br>'))}
+      ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Monitorar publicações', p.monitorar_djen?'Sim, busca diária no DJEN pelo número':'')}${campo('Etiquetas', (p.etiquetas||[]).map(pillEtq).join(' '))}${campo('Números vinculados', (p.numeros_vinculados||[]).map(v=>{ const [n,t]=v.split('|').map(s=>s.trim()); return `<b class="num-copiar" onclick="copiar('${esc(n)}')">${esc(n)} <span class="muted" style="font-size:11px">⧉</span></b>${t?' <span class="muted">'+esc(t)+'</span>':''}`; }).join('<br>'))}
       ${campo('Observações', esc(p.obs||p.descricao||'').replace(/\n/g,'<br>'))}</div>`;
   if(S.procAba==='andamentos') corpo = `<div class="card">
       <div class="row" style="margin-bottom:8px"><span class="grow muted">Linha do tempo do processo. Registre aqui decisões, intimações, petições e anotações.</span>${pode('processos','editar')?`<button class="btn sm pri" onclick="formAndamento('${p.id}')">+ Andamento</button>`:''}</div>
@@ -101,7 +103,7 @@ VIEWS.p_processo = () => {
     ${pode('processos','editar')?`<button class="btn" onclick="formProcesso('${p.id}')">Editar</button>`:''}
     ${pode('documentos','gerar')?`<button class="btn" onclick="gerarPara('${p.cliente_id||''}','${p.id}')">Gerar documento</button>`:''}
     ${pode('agenda','editar')?`<button class="btn" onclick="formEvento(null,{processo_id:'${p.id}'})">+ Prazo</button>`:''}</div>
-  <div class="card" style="margin-bottom:14px"><div class="row"><span class="grow"><span class="muted">${esc(p.numero||'sem número')}</span><br><b style="font-size:17px">${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(c?.nome||'')}${p.parte_contraria?' x '+esc(p.parte_contraria):''}</span></span>${pillStatus(p.status)}</div></div>
+  <div class="card" style="margin-bottom:14px"><div class="row"><span class="grow"><span class="muted">${esc(p.numero||'sem número')}</span><br><b style="font-size:17px">${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(c?.nome||'')}${p.parte_contraria?' x '+esc(p.parte_contraria):''}</span></span>${p.monitorar_djen?'<span class="pill mon" title="Publicações buscadas todo dia no DJEN">monitorado</span> ':''}${pillStatus(p.status)}</div></div>
   <div class="seg" style="margin-bottom:14px">${Object.entries(abas).map(([k,v])=>`<button class="${S.procAba===k?'on':''}" onclick="S.procAba='${k}';VIEWS.p_processo()">${v}</button>`).join('')}</div>
   ${corpo}`;
 };
