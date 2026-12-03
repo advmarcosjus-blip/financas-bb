@@ -236,6 +236,8 @@ window.baixar = id => {
   const l=byId(S.lanc,id);
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
   const prev=Number(l.valor), rec=l.tipo==='receita';
+  // receita declarada ainda sem NF: na baixa pergunta se a nota foi emitida
+  const perguntaNf = rec && l.escopo==='escritorio' && !!l.declarado && !l.nf_emitida;
   // demais parcelas em aberto do mesmo contrato ou da mesma série (para antecipação do cartão)
   const serie=S.lanc.filter(x=>!x.pago && x.tipo===l.tipo && ((l.contrato_id && x.contrato_id===l.contrato_id) || (l.grupo_id && x.grupo_id===l.grupo_id)) && (!l.forma_pagamento || !x.forma_pagamento || x.forma_pagamento===l.forma_pagamento)).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data));
   // valor bruto da parcela (se uma baixa anterior alterou o valor sem quitar, volta ao original)
@@ -251,6 +253,10 @@ window.baixar = id => {
   <div class="s2 hidden" id="bxParcialW" style="margin-bottom:10px"><label class="chk" style="margin-bottom:4px"><input type="radio" name="bxModo" value="desconto" checked> Quitado com desconto (nada fica em aberto)</label><label class="chk"><input type="radio" name="bxModo" value="parcial"> Pagamento parcial (o restante continua em aberto)</label></div>
   <label class="f"><span>Data</span><input id="bxD" type="date" value="${hoje()}"></label>
   <label class="f"><span>Conta</span><select id="bxC">${contas.map(c=>`<option value="${c.id}" ${c.id===l.conta_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label></div>
+  ${perguntaNf?`<div class="card" style="margin:4px 0 12px;padding:10px 14px;background:#fff8ec"><b>Receita declarada: a nota fiscal foi emitida?</b>
+    <div class="row" style="gap:16px;margin-top:6px"><label class="chk" style="margin:0"><input type="radio" name="bxNf" value="sim"> Sim</label><label class="chk" style="margin:0"><input type="radio" name="bxNf" value="nao"> Não, vou emitir depois</label></div>
+    <label class="f hidden" id="bxNfNumW" style="margin:8px 0 0"><span>Nº da nota fiscal</span><input id="bxNfNum" placeholder="Ex.: 000123"></label>
+    <div class="muted hidden" id="bxNfPend" style="font-size:12.5px;margin-top:6px">A receita fica com a tarja "NF pendente" até você informar a nota (editando o lançamento).</div></div>`:(rec&&l.declarado&&l.nf_emitida?`<p class="muted" style="font-size:12.5px">Nota fiscal já emitida${l.nf_numero?': nº '+esc(l.nf_numero):''}.</p>`:'')}
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="bxOk">Confirmar</button></div>`);
   const ant=()=>!!$('#bxAnt')?.checked;
   const contaC6=contas.find(x=>/\bc6\b/i.test(x.nome));
@@ -262,15 +268,20 @@ window.baixar = id => {
     if(Math.abs(d)<0.005){ el.innerHTML='<span class="muted">Mesmo valor previsto.</span>'; return; }
     el.innerHTML = d>0 ? `<span class="pill late">Acréscimo de ${brl(d)}</span> <span class="muted">(${(d/prev*100).toFixed(2).replace('.',',')}% sobre o previsto: juros, multa ou correção)</span>`
                        : `<span class="pill ok">${brl(-d)} a menos</span> <span class="muted">(${(-d/prev*100).toFixed(2).replace('.',',')}% do previsto)</span>`; };
+  document.querySelectorAll('input[name=bxNf]').forEach(r=>r.onchange=()=>{ const s=r.value==='sim'; $('#bxNfNumW').classList.toggle('hidden',!s); $('#bxNfPend').classList.toggle('hidden',s); if(s) $('#bxNfNum').focus(); });
+  // resposta da NF: {nf_emitida, nf_numero} ou null se ainda não respondeu
+  const nfResp = () => { if(!perguntaNf) return {}; const r=document.querySelector('input[name=bxNf]:checked'); if(!r) return null;
+    if(r.value==='sim'){ const n=$('#bxNfNum').value.trim(); return n?{nf_emitida:true,nf_numero:n}:null; } return {nf_emitida:false,nf_numero:null}; };
   $('#bxV').addEventListener('input',dif); if($('#bxAnt')){ $('#bxAnt').onchange=modoAnt; modoAnt(); } else dif();
   $('#bxOk').onclick = async () => {
     const v=Number($('#bxV').value), d=$('#bxD').value, c=$('#bxC').value||l.conta_id;
     if(!(v>0)){ toast('Valor inválido.'); return; }
     if(!dataValida(d)){ toast('Data inválida.'); return; }
+    const nf=nfResp(); if(nf===null){ toast(document.querySelector('input[name=bxNf]:checked')?'Informe o número da nota fiscal.':'Responda se a nota fiscal foi emitida.'); return; }
     if(ant()){
       if(v>totSerie+0.004){ toast('O líquido não pode ser maior que o total das parcelas.'); return; }
       const ids=serie.map(x=>x.id), updA={pago:true,data_pagamento:d,conta_id:c,antecipacao:true};
-      for(const x of serie){ const u={...updA, valor:bruto(x), valor_original:null}; await q(sb.from('lancamentos').update(u).eq('id',x.id)); Object.assign(x,u); }
+      for(const x of serie){ const u={...updA, valor:bruto(x), valor_original:null, ...(x.declarado?nf:{})}; await q(sb.from('lancamentos').update(u).eq('id',x.id)); Object.assign(x,u); }
       const taxa=Math.round((totSerie-v)*100)/100;
       if(taxa>0.004){
         const cat=S.categorias.find(x=>x.escopo===l.escopo && x.tipo==='despesa' && /tarifa|taxa/i.test(x.nome));
@@ -283,7 +294,7 @@ window.baixar = id => {
     }
     const parcial = v<prev && document.querySelector('input[name=bxModo]:checked')?.value==='parcial';
     const resto=Math.round((prev-v)*100)/100;
-    const upd={pago:true,data_pagamento:d,conta_id:c,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial) ? (l.valor_original??prev) : (l.valor_original??null)};
+    const upd={pago:true,data_pagamento:d,conta_id:c,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial) ? (l.valor_original??prev) : (l.valor_original??null),...nf};
     if(parcial) upd.valor_original=null;
     await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
     if(l.reembolso_de && !parcial){ const dsp=byId(S.lanc,l.reembolso_de); await q(sb.from('lancamentos').update({reembolsado:true}).eq('id',l.reembolso_de)); if(dsp) dsp.reembolsado=true; }
