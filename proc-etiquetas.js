@@ -8,7 +8,7 @@ VIEWS.p_etiquetas = () => {
   const E=(S.etiquetas||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
   $('#view').innerHTML = `<div class="card" style="padding:0"><table><thead><tr><th>Etiqueta</th><th class="num">Processos</th><th></th></tr></thead><tbody>
   ${E.map(e=>{ const n=S.processos.filter(p=>(p.etiquetas||[]).includes(e.nome)).length;
-    return `<tr><td>${pillEtq(e.nome)}</td><td class="num">${n?`<a style="cursor:pointer;text-decoration:underline" onclick="PF.etiqueta='${esc(e.nome)}';PF.status='';S.view='p_processos';render()">${n}</a>`:'0'}</td><td class="num"><button class="btn sm" onclick="formEtiqueta('${e.id}')">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="3" class="empty">Nenhuma etiqueta. Clique em "+ Etiqueta".</td></tr>'}
+    return `<tr><td>${pillEtq(e.nome)}</td><td class="num">${n?`<a style="cursor:pointer;text-decoration:underline" onclick="PF.etiqueta='${esc(e.nome)}';PF.status='';PF.ativ='';S.view='p_processos';render()">${n}</a>`:'0'}</td><td class="num"><button class="btn sm" onclick="formEtiqueta('${e.id}')">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="3" class="empty">Nenhuma etiqueta. Clique em "+ Etiqueta".</td></tr>'}
   </tbody></table></div>`;
 };
 window.formEtiqueta = id => {
