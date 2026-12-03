@@ -1739,11 +1739,14 @@ VIEWS.p_publicacoes = () => {
   <div class="filters">
     <div class="seg">${[['nova','Novas ('+n.nova+')'],['tratada','Tratadas'],['ignorada','Ignoradas'],['','Todas']].map(([k,v])=>`<button class="${PUBF.status===k?'on':''}" onclick="PUBF.status='${k}';VIEWS.p_publicacoes()">${v}</button>`).join('')}</div>
     <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
-    <span class="muted" style="font-size:12.5px">${P.length} publicação(ões)</span>
+    <span class="muted" style="font-size:12.5px">${P.length} publicação(ões)</span>${ativos||PUBF.alerta?`<button class="btn sm" onclick="Object.assign(PUBF,PUBF0(),{alerta:false});VIEWS.p_publicacoes()" title="Limpa busca e filtros (mantém a aba e a situação)">✕ Limpar filtros</button>`:''}
     <span class="grow"></span><span class="muted" style="font-size:12.5px">Última busca: ${isoBr(lerPref('djen_ultima_busca'))||'nunca'} · OAB ${oabsMonitoradas().map(o=>o.num+'/'+o.uf).join(', ')} e nome ${nomesMonitorados().join(', ')}</span>
     ${ehDono()?`<button class="btn" onclick="formOabs()">Monitoramento</button>`:''}<span class="muted" style="font-size:12.5px" title="Opcional. Sem datas, busca desde a última busca até hoje. A busca vale só para a aba aberta.">Período</span><input type="date" id="pbDe" value="${PUBF.bDe||''}" title="De (opcional)" style="max-width:140px"><span class="muted">a</span><input type="date" id="pbAte" value="${PUBF.bAte||''}" title="Até (opcional)" style="max-width:140px"><button class="btn pri" id="pbBuscar" title="Busca só na aba aberta">Buscar agora${PUBF.origem==='cliente'?' (monitorados)':PUBF.origem==='outro'?' (outros advogados)':' (minhas)'}</button></div>
   ${caixaFiltros('pub', avancados, ativos)}
+  ${P.length&&pode('agenda','editar')?`<div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:wrap;align-items:center"><label class="chk" style="margin:0"><input type="checkbox" id="pubTodas" onchange="selPubTodas(this.checked)"> Selecionar todas (${P.length})</label>
+    <span id="pubLote" class="hidden" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><b id="pubLoteN" style="font-size:13px"></b><button class="btn sm pri" onclick="statusPubLote('tratada')">Marcar tratadas</button><button class="btn sm" onclick="statusPubLote('ignorada')">Ignorar</button><button class="btn sm" onclick="statusPubLote('nova')">Voltar para novas</button><button class="btn sm" onclick="selPubTodas(false)">Limpar seleção</button></span></div>`:''}
   ${P.map(cardPub).join('') || `<div class="card empty">${PUBF.status==='nova'&&!ativos?'Nenhuma publicação nova. Clique em "Buscar agora".':'Nenhuma publicação com esses filtros.'}</div>`}`;
+  [...PUBSEL].forEach(id=>{ if(!P.some(x=>x.id===id)) PUBSEL.delete(id); }); pintaSelPub();
   $('#pbDe').onchange=()=>PUBF.bDe=$('#pbDe').value; $('#pbAte').onchange=()=>PUBF.bAte=$('#pbAte').value;
   $('#pbBuscar').onclick=async()=>{ const de=$('#pbDe').value, ate=$('#pbAte').value;
     if((de&&!ate)||(!de&&ate)){ toast('Preencha as duas datas do período, ou deixe as duas em branco.'); return; }
@@ -1757,7 +1760,7 @@ function cardPub(x){
   const p=byId(S.processos,x.processo_id), ev=byId(S.eventos,x.evento_id), ed=pode('agenda','editar');
   const pols=(x.destinatarios||[]).map(d=>d.nome).filter(Boolean).slice(0,4).join(', ');
   return `<div class="card" style="margin-bottom:12px;${x.status==='nova'?'border-left:4px solid #d4a017':''}">
-  <div class="row" style="align-items:flex-start;gap:12px">
+  <div class="row" style="align-items:flex-start;gap:12px">${selPubBox(x)}
     <div class="grow"><div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
       <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">${esc(nomeCli(p.cliente_id))}</a>`:`<span class="pill late">processo não cadastrado</span>`}</div>
       <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · '+esc(pols):''}</div></div>
@@ -1778,7 +1781,7 @@ function cardPubCli(x){
   const p=byId(S.processos,x.processo_id), c=byId(S.clientes,x.cliente_monitorado_id), ed=pode('agenda','editar');
   const edital=/edital/i.test((x.tipo_comunicacao||'')+' '+(x.tipo_documento||'')), pols=(x.destinatarios||[]).map(d=>d.nome).filter(Boolean).slice(0,5).join(', ');
   return `<div class="card" style="margin-bottom:12px;${x.status==='nova'?`border-left:4px solid ${x.sem_advogado||edital?'#c0392b':'#d4a017'}`:''}">
-  <div class="row" style="align-items:flex-start;gap:12px"><div class="grow">
+  <div class="row" style="align-items:flex-start;gap:12px">${selPubBox(x)}<div class="grow">
     <div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${edital?'<span class="pill neg">EDITAL</span>':''} ${x.sem_advogado?'<span class="pill neg">⚠ sem advogado</span>':''} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
     <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> · ${/^processo /.test(x.oab||'')?'processo monitorado · cliente':'cliente monitorado'}: ${c?`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`:'—'} ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">processo cadastrado</a>`:'<span class="muted">· processo não cadastrado</span>'}</div>
     <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · partes: '+esc(pols):''}</div></div></div>
@@ -1791,6 +1794,27 @@ function cardPubCli(x){
     ${ed&&x.status==='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','ignorada')">Ignorar (não é do cliente)</button>`:''}
     ${ed&&x.status!=='nova'?`<button class="btn sm" onclick="statusPub('${x.id}','nova')">Voltar para novas</button>`:''}</div></div>`;
 }
+const PUBSEL = new Set();
+const selPubBox = x => pode('agenda','editar') ? `<input type="checkbox" class="pubSel" data-id="${x.id}" ${PUBSEL.has(x.id)?'checked':''} onchange="selPub('${x.id}',this.checked)" title="Selecionar" style="width:18px;height:18px;margin-top:2px;cursor:pointer;flex:none">` : '';
+window.selPub = (id, on) => { on ? PUBSEL.add(id) : PUBSEL.delete(id); pintaSelPub(); };
+window.selPubTodas = on => { document.querySelectorAll('.pubSel').forEach(c=>{ c.checked=on; on ? PUBSEL.add(c.dataset.id) : PUBSEL.delete(c.dataset.id); }); pintaSelPub(); };
+function pintaSelPub(){ const b=$('#pubLote'); if(!b) return; const vis=[...document.querySelectorAll('.pubSel')], n=vis.filter(c=>c.checked).length;
+  b.classList.toggle('hidden', !n); $('#pubLoteN').textContent=n+' selecionada(s)'; const t=$('#pubTodas'); if(t){ t.checked=!!vis.length && n===vis.length; t.indeterminate=n>0 && n<vis.length; } }
+window.statusPubLote = async st => {
+  const ids=[...document.querySelectorAll('.pubSel:checked')].map(c=>c.dataset.id); if(!ids.length) return;
+  const L=ids.map(id=>byId(S.publicacoes,id)).filter(Boolean);
+  const evs = st==='ignorada' ? L.filter(x=>x.evento_id && byId(S.eventos,x.evento_id) && !byId(S.eventos,x.evento_id).concluido).map(x=>x.evento_id) : [];
+  const exec = async () => {
+    if(evs.length){ await q(sb.from('eventos').delete().in('id',evs)); S.eventos=S.eventos.filter(e=>!evs.includes(e.id)); }
+    for(let i=0;i<ids.length;i+=100){ const parte=ids.slice(i,i+100), upd=evs.length?{status:st,evento_id:null}:{status:st};
+      if(evs.length){ const a=parte.filter(id=>evs.includes(byId(S.publicacoes,id)?.evento_id)), o=parte.filter(id=>!a.includes(id)); if(a.length) await q(sb.from('publicacoes').update({status:st,evento_id:null}).in('id',a)); if(o.length) await q(sb.from('publicacoes').update({status:st}).in('id',o)); }
+      else await q(sb.from('publicacoes').update(upd).in('id',parte)); }
+    L.forEach(x=>{ if(evs.includes(x.evento_id)) x.evento_id=null; x.status=st; });
+    ids.forEach(id=>PUBSEL.delete(id)); toast(`${ids.length} publicação(ões) ${st==='tratada'?'marcada(s) como tratada(s)':st==='ignorada'?'ignorada(s)':'de volta para novas'}.`); render();
+  };
+  if(evs.length) return confirmar(`Ignorar ${ids.length} publicação(ões)? ${evs.length} prazo(s) lançado(s) na agenda também será(ão) apagado(s).`, exec);
+  await exec();
+};
 window.statusPub = async (id, st) => {
   const x=byId(S.publicacoes,id);
   if(st==='ignorada' && x.evento_id && byId(S.eventos,x.evento_id) && !byId(S.eventos,x.evento_id).concluido){
