@@ -179,7 +179,10 @@ details.ms[open] summary{border-color:var(--accent)}
   .g3,.g2{grid-template-columns:1fr}
   main{padding:16px}
 }
-#btnMenu,#menuBg{display:none}
+#menuBg{display:none}
+/* recolher a barra lateral no computador */
+#btnMenu{display:inline-flex;align-items:center;justify-content:center;font-size:18px;padding:4px 10px;min-height:36px}
+@media (min-width:701px){ body.side-off #app{grid-template-columns:0 1fr} body.side-off aside{display:none} }
 /* ===== CELULAR (até 700px). Nada aqui afeta telas maiores ===== */
 @media (max-width:700px){
   body{font-size:15px}
@@ -270,7 +273,7 @@ details.ms[open] summary{border-color:var(--accent)}
   </aside>
   <main>
     <div class="topbar">
-      <button class="btn" id="btnMenu" type="button" aria-label="Menu">☰</button>
+      <button class="btn" id="btnMenu" type="button" aria-label="Menu" title="Mostrar ou recolher o menu">☰</button>
       <h2 id="title"></h2>
       <span class="tag-escopo" id="tagEsc"></span>
       <div class="periodo" id="periodoBox">
@@ -373,9 +376,10 @@ function traduzErro(m){
 $('#logout').onclick = async () => { await sb.auth.signOut(); };
 /* ===== celular: menu ☰ e tabelas em cartões ===== */
 const ehCelular = () => matchMedia('(max-width:700px)').matches;
-$('#btnMenu').onclick = () => document.body.classList.toggle('menu-on');
+$('#btnMenu').onclick = () => { if(ehCelular()) document.body.classList.toggle('menu-on'); else { const off=document.body.classList.toggle('side-off'); lsSet('fbb_side',off?'off':'on'); } };
+if(lsGet && lsGet('fbb_side')==='off') document.body.classList.add('side-off');
 $('#menuBg').onclick = () => document.body.classList.remove('menu-on');
-document.querySelector('aside').addEventListener('click', e => { if(e.target.closest('nav a') || e.target.closest('.area-switch button') || e.target.closest('.escopo-switch button')) setTimeout(()=>document.body.classList.remove('menu-on'),50); });
+document.querySelector('aside').addEventListener('click', e => { if(e.target.closest('nav a')) setTimeout(()=>document.body.classList.remove('menu-on'),50); });
 function rotularTabelas(){
   if(!ehCelular()) return;
   document.querySelectorAll('#view table, #modalBox table').forEach(t=>{
@@ -623,7 +627,7 @@ function render(){
   if(S.papel==='membro') S.area='proc';
   const proc = S.area==='proc' && window.NAV_PROC;
   document.querySelector('.area-switch').classList.toggle('hidden', S.papel==='membro');
-  document.body.className = 'esc-'+S.escopo + (proc?' area-proc':'');
+  { const keep=['menu-on','side-off'].filter(c=>document.body.classList.contains(c)); document.body.className = 'esc-'+S.escopo + (proc?' area-proc':'') + (keep.length?' '+keep.join(' '):''); }
   document.querySelectorAll('.area-switch button').forEach(b=>b.classList.toggle('on', b.dataset.area===(proc?'proc':'fin')));
   document.querySelector('.escopo-switch').classList.toggle('hidden', !!proc);
   document.querySelectorAll('.escopo-switch button').forEach(b=>b.classList.toggle('on', b.dataset.esc===S.escopo));
