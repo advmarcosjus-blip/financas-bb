@@ -1,0 +1,33 @@
+# Emissão de NFS-e acionada pelo sistema (botão "Emitir NFS-e"). Ambiente de PRODUÇÃO: emite nota real no Emissor Nacional.
+# O sistema manda só o id da emissão; o robô busca os dados no servidor com um token de identidade do GitHub.
+name: NFS-e emitir
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: "Id da emissão (gerado pelo sistema)"
+        required: true
+permissions:
+  id-token: write
+  contents: read
+concurrency:
+  group: nfse
+  cancel-in-progress: false
+jobs:
+  emitir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q signxml cryptography httpx lxml
+      - name: Emitir
+        env:
+          NFSE_PFX_B64: ${{ secrets.NFSE_PFX_B64 }}
+          NFSE_PFX_SENHA: ${{ secrets.NFSE_PFX_SENHA }}
+          NFSE_ID: ${{ inputs.id }}
+          NFSE_PTOTTRIBSN: "2.00"
+        working-directory: robo
+        run: python emitir.py
