@@ -32,7 +32,7 @@ button{font:inherit;border:0;border-radius:8px;padding:12px 18px;font-weight:600
   <div id="res"></div>
 </main>
 <script>
-const FN='https://syqpzjrwjshwrusnbyeo.supabase.co/functions/v1/assinatura';
+const FN=(/\/sistema-bb-teste\//.test(location.pathname)?'https://ayjmjiwzirswvfptmken':'https://syqpzjrwjshwrusnbyeo')+'.supabase.co/functions/v1/assinatura';
 const KEY='sb_publishable_hvIQggVOZrFlMgBtYSr4lg_4nTIgq91';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
