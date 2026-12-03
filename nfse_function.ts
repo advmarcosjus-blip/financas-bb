@@ -43,6 +43,8 @@ async function emitir(dono: string, body: any) {
   const ativas = (abertas || []).filter((e) => !(canc || []).some((c) => c.id === e.id));
   if (ativas.some((e) => e.status === "emitida")) throw new Error("Já existe nota emitida para este lançamento.");
   if (ativas.some((e) => e.status !== "emitida" && Date.now() - Date.parse(e.created_at) < 10 * 60e3)) throw new Error("Já há uma emissão em andamento para este lançamento. Aguarde.");
+  // no cartão a nota sai pelo preço cheio cobrado do cliente (a taxa da máquina é despesa do escritório)
+  const valorNota = /cart/i.test(l.forma_pagamento || "") && l.valor_original != null && Number(l.valor_original) > Number(l.valor) ? Number(l.valor_original) : Number(l.valor);
   const descricao = String(body.descricao || "").trim();
   if (!descricao) throw new Error("Informe a descrição do serviço.");
   const competencia = /^\d{4}-\d{2}-\d{2}$/.test(body.competencia || "") ? body.competencia : new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -51,7 +53,7 @@ async function emitir(dono: string, body: any) {
     const { data: ult } = await admin.from("nfse_emissoes").select("ndps").eq("user_id", dono).eq("ambiente", AMBIENTE).eq("serie", SERIE).order("ndps", { ascending: false }).limit(1).maybeSingle();
     const ndps = Math.max(NDPS_INICIAL, (ult?.ndps || 0) + 1);
     const { data, error } = await admin.from("nfse_emissoes").insert({ user_id: dono, lancamento_id: l.id, cliente_id: l.cliente_id, ambiente: AMBIENTE, serie: SERIE, ndps,
-      valor: l.valor, descricao: descricao.slice(0, 2000), competencia, toma_doc: doc, toma_nome: c.nome }).select().single();
+      valor: valorNota, descricao: descricao.slice(0, 2000), competencia, toma_doc: doc, toma_nome: c.nome }).select().single();
     if (!error) row = data; else if (!/duplicate|unique/i.test(error.message)) throw new Error(error.message);
   }
   if (!row) throw new Error("Não consegui reservar o número da DPS. Tente de novo.");
