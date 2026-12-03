@@ -723,7 +723,8 @@ window.formProcesso = (id, pre={}) => {
       <div class="row" style="margin-top:8px"><input id="xEtqNova" placeholder="Nova etiqueta" style="padding:6px 9px;border:1px solid var(--line);border-radius:6px;width:200px"><button class="btn sm" type="button" id="xEtqAdd">+ Criar</button></div></div>
     <label class="f s2"><span>Números vinculados <span class="muted">(recursos, agravos, HC, incidentes: um por linha, ex.: 5540369-46.2026.8.13.0000 | Habeas Corpus)</span></span><textarea id="xVinc" rows="2" placeholder="nº do recurso | tipo">${esc((p.numeros_vinculados||[]).join('\n'))}</textarea></label>
     <label class="f s2"><span>Observações</span><textarea id="xObs" rows="2">${esc(p.obs||'')}</textarea></label>
-    <label class="chk s4"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
+    <label class="chk s2"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
+    <label class="chk s2" title="Busca todo dia no DJEN publicações deste número, mesmo antes de você estar habilitado (ex.: aguardando citação)"><input type="checkbox" id="xMon" ${p.monitorar_djen?'checked':''}> Monitorar publicações deste processo</label>
   </div><div class="err" id="xErr"></div>
   <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="xDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="xOk">Salvar</button></div>`,{largo:true});
   let etqSel = new Set(p.etiquetas||[]);
@@ -736,12 +737,12 @@ window.formProcesso = (id, pre={}) => {
     if(!ex){ const d=await q(sb.from('etiquetas').insert({nome:n,cor:CORES_ETQ[(S.etiquetas||[]).length%CORES_ETQ.length]}).select()); S.etiquetas.push(d[0]); ex=d[0]; }
     etqSel.add(ex.nome); $('#xEtqNova').value=''; pintaEtq(); };
   $('#xEtqNova').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#xEtqAdd').click(); } };
-  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,obs:$('#xObs').value,status:$('#xSt').value,numeros_vinculados:$('#xVinc').value});
+  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,monitorar_djen:$('#xMon').checked,obs:$('#xObs').value,status:$('#xSt').value,numeros_vinculados:$('#xVinc').value});
   if($('#xNovoCli')) $('#xNovoCli').onclick=()=>{ const st=estado(); formCliente(null, novo=>formProcesso(id, Object.assign(st,{cliente_id:novo.id}))); };
   $('#xNum').onblur=()=>{ const v=mascaraCNJ($('#xNum').value.trim()); $('#xNum').value=v; $('#xErr').textContent = v && !validarCNJ(v) ? 'Atenção: o dígito verificador deste número não confere. Confira antes de salvar.' : ''; };
   $('#xOk').onclick = async () => {
     const st=estado();
-    const row={numero:mascaraCNJ(st.numero.trim())||null,cliente_id:st.cliente_id||null,acao:st.acao.trim()||null,descricao:st.acao.trim()||null,polo:st.polo.trim()||null,parte_contraria:st.parte_contraria.trim()||null,sistema:st.sistema,tribunal:st.tribunal.trim()||null,comarca:st.comarca.trim()||null,vara:st.vara.trim()||null,distribuicao:st.distribuicao||null,valor_causa:st.valor_causa===''?null:Number(st.valor_causa),etiquetas:st.etiquetas,segredo:st.segredo,obs:st.obs.trim()||null,status:st.status,numeros_vinculados:(st.numeros_vinculados||'').split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>{ const [n,...t]=s.split('|'); return mascaraCNJ(n.trim())+(t.length?' | '+t.join('|').trim():''); }),updated_at:new Date().toISOString()};
+    const row={numero:mascaraCNJ(st.numero.trim())||null,cliente_id:st.cliente_id||null,acao:st.acao.trim()||null,descricao:st.acao.trim()||null,polo:st.polo.trim()||null,parte_contraria:st.parte_contraria.trim()||null,sistema:st.sistema,tribunal:st.tribunal.trim()||null,comarca:st.comarca.trim()||null,vara:st.vara.trim()||null,distribuicao:st.distribuicao||null,valor_causa:st.valor_causa===''?null:Number(st.valor_causa),etiquetas:st.etiquetas,segredo:st.segredo,monitorar_djen:!!st.monitorar_djen,obs:st.obs.trim()||null,status:st.status,numeros_vinculados:(st.numeros_vinculados||'').split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>{ const [n,...t]=s.split('|'); return mascaraCNJ(n.trim())+(t.length?' | '+t.join('|').trim():''); }),updated_at:new Date().toISOString()};
     if(!row.cliente_id){ $('#xErr').textContent='Escolha o cliente.'; return; }
     if(!row.acao){ $('#xErr').textContent='Informe a ação / classe.'; return; }
     if(row.numero){ const dup=S.processos.find(x=>x.id!==id && (x.numero||'').replace(/\D/g,'')===row.numero.replace(/\D/g,'')); if(dup){ $('#xErr').textContent='Este número já está cadastrado ('+nomeCli(dup.cliente_id)+').'; return; } }
@@ -1592,7 +1593,9 @@ const PUBF0 = () => ({busca:'', tribunal:'', per:'', de:'', ate:'', venc:'', vde
 const PUBF = Object.assign({status:'nova'}, PUBF0());
 const oabsMonitoradas = () => lerPref('oabs_djen') || [{num:'161542', uf:'MG'}];
 const nomesMonitorados = () => lerPref('nomes_djen') || ['MARCOS VINICIUS BARBOSA LIMA'];
-const fontesDjen = () => oabsMonitoradas().map(o=>({f:`numeroOab=${encodeURIComponent(o.num)}&ufOab=${encodeURIComponent(o.uf)}`, rot:o.num+'/'+o.uf})).concat(nomesMonitorados().map(n=>({f:'nomeAdvogado='+encodeURIComponent(n), rot:n})));
+const oabsOutros = () => lerPref('oabs_djen_outros') || [], nomesOutros = () => lerPref('nomes_djen_outros') || [];
+const mkFontes = (os,ns,meu) => os.map(o=>({f:`numeroOab=${encodeURIComponent(o.num)}&ufOab=${encodeURIComponent(o.uf)}`, rot:o.num+'/'+o.uf, meu})).concat(ns.map(n=>({f:'nomeAdvogado='+encodeURIComponent(n), rot:n, meu})));
+const fontesDjen = () => mkFontes(oabsMonitoradas(), nomesMonitorados(), true).concat(mkFontes(oabsOutros(), nomesOutros(), false));
 // feriados nacionais (fixos + Sexta-feira Santa) e recesso forense de 20/12 a 20/01
 function pascoa(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mes=Math.floor((h+l-7*m+114)/31),dia=((h+l-7*m+114)%31)+1; return new Date(y,mes-1,dia,12); }
 const _fer={};
@@ -1646,6 +1649,7 @@ window.buscarPublicacoes = async (silencioso=false) => {
         const pub={djen_id:it.id, data_disp:it.data_disponibilizacao, tribunal:it.siglaTribunal, orgao:it.nomeOrgao, tipo_comunicacao:it.tipoComunicacao, tipo_documento:it.tipoDocumento, classe:it.nomeClasse,
           numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:o.rot,
           prazo_dias: pz||5, prazo_presumido: !pz, status:'nova'};
+        if(!o.meu){ pub.origem='outro'; pub.data_fim=calcPrazo(pub.data_disp,pub.prazo_dias).fim; const {data,error}=await sb.from('publicacoes').insert(pub).select(); if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); continue; } S.publicacoes.unshift(data[0]); novos++; continue; }
         const ev=await criarEventoPub(pub); pub.evento_id=ev.id; pub.data_fim=ev.fim;
         const {data,error}=await sb.from('publicacoes').insert(pub).select();
         if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); await sb.from('eventos').delete().eq('id',ev.id); S.eventos=S.eventos.filter(x=>x.id!==ev.id); continue; }
@@ -1656,18 +1660,20 @@ window.buscarPublicacoes = async (silencioso=false) => {
   }
   // clientes monitorados: busca pelo nome da parte, sem lançar prazo
   const normN=t=>(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
-  for(const c of S.clientes.filter(x=>x.monitorar_djen)){
+  const monit = S.processos.filter(p=>p.monitorar_djen && digNum(p.numero).length===20).map(p=>({id:p.cliente_id, nome:nomeCliPuro(p.cliente_id), f:'numeroProcesso='+digNum(p.numero), rot:'processo '+p.numero, proc:p}))
+    .concat(S.clientes.filter(x=>x.monitorar_djen).map(c=>({id:c.id, nome:c.nome, f:'nomeParte='+encodeURIComponent(c.nome), rot:'cliente: '+c.nome, proc:null})));
+  for(const c of monit){
     let pagina=1, total=Infinity;
     while((pagina-1)*100 < total && pagina<=5){
-      let j; try{ const r=await fetch(`${DJEN_API}?nomeParte=${encodeURIComponent(c.nome)}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push('cliente '+c.nome+': '+e.message); break; }
+      let j; try{ const r=await fetch(`${DJEN_API}?${c.f}&dataDisponibilizacaoInicio=${ini}&dataDisponibilizacaoFim=${fim}&pagina=${pagina}&itensPorPagina=100`); j=await r.json(); if(!r.ok) throw new Error('DJEN '+r.status); }catch(e){ erros.push(c.rot+': '+e.message); break; }
       total=j.count||0; const itens=j.items||[];
       for(const it of itens){
         if(S.publicacoes.some(x=>x.djen_id===it.id)) continue;
-        const proc=procPorNumero(it.numeroprocessocommascara||it.numero_processo);
-        const dest=(it.destinatarios||[]).some(d=>normN(d.nome)===normN(c.nome));
+        const proc=c.proc||procPorNumero(it.numeroprocessocommascara||it.numero_processo);
+        const dest=!!c.nome && (it.destinatarios||[]).some(d=>normN(d.nome)===normN(c.nome));
         const pub={djen_id:it.id, data_disp:it.data_disponibilizacao, tribunal:it.siglaTribunal, orgao:it.nomeOrgao, tipo_comunicacao:it.tipoComunicacao, tipo_documento:it.tipoDocumento, classe:it.nomeClasse,
-          numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:'cliente: '+c.nome,
-          prazo_dias:null, prazo_presumido:false, status:'nova', origem:'cliente', cliente_monitorado_id:c.id, sem_advogado: dest && !(it.destinatarioadvogados||[]).length};
+          numero:it.numeroprocessocommascara||it.numero_processo, processo_id:proc?.id||null, texto:it.texto, link:it.link, destinatarios:it.destinatarios||null, oab:c.rot,
+          prazo_dias:null, prazo_presumido:false, status:'nova', origem:'cliente', cliente_monitorado_id:c.id||null, sem_advogado: dest && !(it.destinatarioadvogados||[]).length};
         const {data,error}=await sb.from('publicacoes').insert(pub).select();
         if(error){ if(!/duplicate/i.test(error.message)) erros.push(error.message); continue; }
         S.publicacoes.unshift(data[0]); novos++;
@@ -1710,7 +1716,7 @@ VIEWS.p_publicacoes = () => {
   const uniq=k=>[...new Set(S.publicacoes.map(k).filter(Boolean))].sort((a,c)=>a.localeCompare(c));
   const tribs=uniq(x=>x.tribunal), tipos=uniq(x=>x.tipo_documento||x.tipo_comunicacao), orgaos=uniq(x=>x.orgao);
   const clis=[...new Set(S.publicacoes.map(cliDe).filter(Boolean))].map(id=>[id,nomeCli(id)]).sort((a,c)=>a[1].localeCompare(c[1]));
-  const n={nova:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)===PUBF.origem).length, minha:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)==='minha').length, cliente:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)==='cliente').length};
+  const n={nova:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)===PUBF.origem).length, minha:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)==='minha').length, cliente:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)==='cliente').length, outro:S.publicacoes.filter(x=>x.status==='nova'&&orig(x)==='outro').length};
   const ativos=['busca','tribunal','per','venc','vinc','pres','cli','tipo','orgao','agenda'].filter(k=>PUBF[k]).length + (PUBF.ord!=='disp'?1:0);
   const sel=(k,opts,ph,w)=>`<select onchange="PUBF.${k}=this.value;VIEWS.p_publicacoes()" ${w?`style="max-width:${w}px"`:''}><option value="">${ph}</option>${opts.map(o=>{ const [v,t]=Array.isArray(o)?o:[o,o]; return `<option value="${esc(v)}" ${PUBF[k]===v?'selected':''}>${esc(t)}</option>`; }).join('')}</select>`;
   const lab=t=>`<span class="muted" style="font-size:12.5px;min-width:110px">${t}</span>`;
@@ -1725,8 +1731,9 @@ VIEWS.p_publicacoes = () => {
       <span class="muted" style="font-size:12.5px;margin-left:12px">Ordenar</span><select onchange="PUBF.ord=this.value;VIEWS.p_publicacoes()">${[['disp','Mais recentes primeiro'],['antigas','Mais antigas primeiro'],['prazo','Prazo mais próximo']].map(([v,t])=>`<option value="${v}" ${PUBF.ord===v?'selected':''}>${t}</option>`).join('')}</select>
       <span class="grow"></span>${ativos?`<button class="btn sm" onclick="Object.assign(PUBF,PUBF0());VIEWS.p_publicacoes()">Limpar filtros</button>`:''}</div>
   </div>`;
-  $('#view').innerHTML = `<div class="seg" style="margin-bottom:12px">${[['minha','Minhas publicações',n.minha],['cliente','Clientes monitorados',n.cliente]].map(([k,t,c])=>`<button class="${PUBF.origem===k?'on':''}" onclick="PUBF.origem='${k}';VIEWS.p_publicacoes()">${t}${c?` <span class="pill ${k==='cliente'?'neg':'neu'}" style="font-size:11px;padding:0 6px">${c}</span>`:''}</button>`).join('')}</div>
-  ${PUBF.origem==='cliente'?`<div class="card" style="margin-bottom:12px;font-size:13px;background:#f4f7fc">Publicações em nome dos clientes marcados com <b>Monitorar publicações</b> no cadastro (${S.clientes.filter(c=>c.monitorar_djen).length} cliente(s)). Não lançam prazo na agenda. <b>⚠ Sem advogado</b>: a comunicação foi dirigida ao cliente sem advogado vinculado. <label class="chk" style="display:inline-flex;margin:0 0 0 10px"><input type="checkbox" ${PUBF.alerta?'checked':''} onchange="PUBF.alerta=this.checked;VIEWS.p_publicacoes()"> Só editais e sem advogado</label></div>`:''}
+  $('#view').innerHTML = `<div class="seg" style="margin-bottom:12px">${[['minha','Minhas publicações',n.minha],['cliente','Clientes e processos monitorados',n.cliente],['outro','Outros advogados',n.outro]].map(([k,t,c])=>`<button class="${PUBF.origem===k?'on':''}" onclick="PUBF.origem='${k}';VIEWS.p_publicacoes()">${t}${c?` <span class="pill ${k==='cliente'?'neg':'neu'}" style="font-size:11px;padding:0 6px">${c}</span>`:''}</button>`).join('')}</div>
+  ${PUBF.origem==='cliente'?`<div class="card" style="margin-bottom:12px;font-size:13px;background:#f4f7fc">Publicações dos clientes (${S.clientes.filter(c=>c.monitorar_djen).length}) e processos (${S.processos.filter(c=>c.monitorar_djen).length}) marcados com <b>Monitorar publicações</b> no cadastro. Não lançam prazo na agenda. <b>⚠ Sem advogado</b>: a comunicação foi dirigida ao cliente sem advogado vinculado. <label class="chk" style="display:inline-flex;margin:0 0 0 10px"><input type="checkbox" ${PUBF.alerta?'checked':''} onchange="PUBF.alerta=this.checked;VIEWS.p_publicacoes()"> Só editais e sem advogado</label></div>`:''}
+  ${PUBF.origem==='outro'?`<div class="card" style="margin-bottom:12px;font-size:13px;background:#f4f7fc">Publicações das OABs e nomes de <b>outros advogados</b> cadastrados em Monitoramento. O prazo é calculado, mas <b>não</b> é lançado na agenda.</div>`:''}
   <div class="filters">
     <div class="seg">${[['nova','Novas ('+n.nova+')'],['tratada','Tratadas'],['ignorada','Ignoradas'],['','Todas']].map(([k,v])=>`<button class="${PUBF.status===k?'on':''}" onclick="PUBF.status='${k}';VIEWS.p_publicacoes()">${v}</button>`).join('')}</div>
     <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
@@ -1766,7 +1773,7 @@ function cardPubCli(x){
   return `<div class="card" style="margin-bottom:12px;${x.status==='nova'?`border-left:4px solid ${x.sem_advogado||edital?'#c0392b':'#d4a017'}`:''}">
   <div class="row" style="align-items:flex-start;gap:12px"><div class="grow">
     <div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${edital?'<span class="pill neg">EDITAL</span>':''} ${x.sem_advogado?'<span class="pill neg">⚠ sem advogado</span>':''} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
-    <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> · cliente monitorado: ${c?`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`:'—'} ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">processo cadastrado</a>`:'<span class="muted">· processo não cadastrado</span>'}</div>
+    <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> · ${/^processo /.test(x.oab||'')?'processo monitorado · cliente':'cliente monitorado'}: ${c?`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`:'—'} ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">processo cadastrado</a>`:'<span class="muted">· processo não cadastrado</span>'}</div>
     <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · partes: '+esc(pols):''}</div></div></div>
   <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
@@ -1795,16 +1802,22 @@ window.cadastrarDaPub = id => { const x=byId(S.publicacoes,id);
 window.andamentoDaPub = async id => { const x=byId(S.publicacoes,id);
   const row={processo_id:x.processo_id,data:x.data_disp,tipo:'intimacao',descricao:(x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,900)};
   const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); toast('Andamento registrado no processo.'); };
-window.formOabs = () => { const L=oabsMonitoradas(), N=nomesMonitorados(), M=S.clientes.filter(c=>c.monitorar_djen).sort((a,b)=>a.nome.localeCompare(b.nome));
+window.formOabs = () => { const L=oabsMonitoradas(), N=nomesMonitorados(), LO=oabsOutros(), NO=nomesOutros(), M=S.clientes.filter(c=>c.monitorar_djen).sort((a,b)=>a.nome.localeCompare(b.nome)), MP=S.processos.filter(p=>p.monitorar_djen);
   abrirModal(`<h3>Monitoramento de publicações (DJEN)</h3>
-  <p class="muted" style="margin-top:-6px;font-size:13px">A busca roda todo dia às 7h no servidor e também ao abrir o sistema. Publicações de advogados lançam o prazo na agenda; as de clientes monitorados só geram alerta.</p>
+  <p class="muted" style="margin-top:-6px;font-size:13px">A busca roda todo dia às 7h no servidor e também ao abrir o sistema. Só as <b>suas</b> OABs e nomes lançam prazo na agenda. Outros advogados, clientes e processos monitorados só geram alerta.</p>
+  <h4 style="margin:6px 0">Minhas (lançam prazo na agenda)</h4>
   <div class="fgrid"><label class="f"><span>OABs (uma por linha, número/UF)</span><textarea id="oabT" rows="5" placeholder="161542/MG">${L.map(o=>o.num+'/'+o.uf).join('\n')}</textarea></label>
   <label class="f"><span>Nomes de advogados (um por linha)</span><textarea id="nomT" rows="5" placeholder="MARCOS VINICIUS BARBOSA LIMA">${N.join('\n')}</textarea></label></div>
-  <div class="card" style="margin:4px 0 10px;font-size:13px"><b>Clientes monitorados (${M.length})</b><br>${M.length?M.map(c=>`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`).join(' · '):'<span class="muted">Nenhum.</span>'}<div class="muted" style="margin-top:6px">Para incluir ou retirar, marque ou desmarque <b>Monitorar publicações</b> no cadastro do cliente.</div></div>
+  <h4 style="margin:6px 0">Outros advogados (só acompanhar, sem prazo na agenda)</h4>
+  <div class="fgrid"><label class="f"><span>OABs (número/UF)</span><textarea id="oabO" rows="3">${LO.map(o=>o.num+'/'+o.uf).join('\n')}</textarea></label>
+  <label class="f"><span>Nomes</span><textarea id="nomO" rows="3">${NO.join('\n')}</textarea></label></div>
+  <div class="card" style="margin:4px 0 10px;font-size:13px"><b>Clientes monitorados (${M.length})</b><br>${M.length?M.map(c=>`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`).join(' · '):'<span class="muted">Nenhum.</span>'}<div class="muted" style="margin-top:6px"><b style="display:block;margin-top:8px">Processos monitorados (${MP.length})</b>${MP.length?MP.map(p=>`<a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">${esc(p.numero||'sem número')}</a>`).join(' · '):'<span class="muted">Nenhum.</span>'}<div class="muted" style="margin-top:6px">Para incluir ou retirar, marque ou desmarque <b>Monitorar publicações</b> no cadastro do cliente ou do processo.</div></div></div>
   <div class="err" id="oabErr"></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="oabOk">Salvar</button></div>`,{medio:true});
   $('#oabOk').onclick=async()=>{ const linhas=$('#oabT').value.split(/\n+/).map(s=>s.trim()).filter(Boolean); const v=linhas.map(s=>s.toUpperCase().match(/^(\d{3,7})\s*\/\s*([A-Z]{2})$/)); const ruim=linhas.filter((_,i)=>!v[i]);
+    const lo=$('#oabO').value.split(/\n+/).map(s=>s.trim()).filter(Boolean), vo=lo.map(s=>s.toUpperCase().match(/^(\d{3,7})\s*\/\s*([A-Z]{2})$/)); ruim.push(...lo.filter((_,i)=>!vo[i]));
     if(ruim.length){ $('#oabErr').textContent='OAB fora do formato número/UF: '+ruim.join(', '); return; }
+    await salvarPref('oabs_djen_outros',vo.map(m=>({num:m[1],uf:m[2]}))); await salvarPref('nomes_djen_outros',[...new Set($('#nomO').value.split(/\n+/).map(s=>s.trim().toUpperCase()).filter(Boolean))]);
     const nomes=[...new Set($('#nomT').value.split(/\n+/).map(s=>s.trim().toUpperCase()).filter(Boolean))];
     if(!v.length && !nomes.length){ $('#oabErr').textContent='Informe pelo menos uma OAB ou um nome.'; return; }
     await salvarPref('oabs_djen',v.map(m=>({num:m[1],uf:m[2]}))); await salvarPref('nomes_djen',nomes); modalSujo=false; fecharModal(); toast('Monitoramento salvo.'); render(); };
