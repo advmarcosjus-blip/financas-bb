@@ -59,7 +59,7 @@ async function gravarLote(lote: any[], erros: string[]) {
 
 // op.de/op.ate: período escolhido; op.escopo: só minhas, outros advogados ou clientes monitorados (busca manual)
 async function buscarDono(dono: string, op: { de?: string | null; ate?: string | null; escopo?: string | null } = {}) {
-  const { data: prefs } = await admin.from("preferencias").select("chave,valor").eq("user_id", dono).in("chave", ["oabs_djen", "nomes_djen", "oabs_djen_outros", "nomes_djen_outros", "djen_ultima_busca"]);
+  const { data: prefs } = await admin.from("preferencias").select("chave,valor").eq("user_id", dono).in("chave", ["oabs_djen", "nomes_djen", "oabs_djen_outros", "nomes_djen_outros", "djen_ultima_busca", "djen_inicio"]);
   const pref = (k: string) => prefs?.find((p) => p.chave === k)?.valor;
   const oabs: { num: string; uf: string }[] = pref("oabs_djen") || [{ num: "161542", uf: "MG" }];
   const nomes: string[] = pref("nomes_djen") || ["MARCOS VINICIUS BARBOSA LIMA"];
@@ -68,7 +68,11 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
   const esc = op.escopo || null;
   const fontes = mk(oabs, nomes, true).concat(mk(oabsO, nomesO, false)).filter((o) => !esc || (esc === "minha" && o.meu) || (esc === "outro" && !o.meu));
   const ult: string | null = pref("djen_ultima_busca") || null;
-  const hoje = hojeSP(), ini = op.de || (ult ? addDias(ult, -2) : addDias(hoje, -10)), fimB = op.ate || hoje;
+  // djen_inicio: data a partir da qual o escritório passou a controlar pelo sistema (a busca automática nunca volta antes dela)
+  const inicio: string | null = pref("djen_inicio") || null;
+  const hoje = hojeSP(); let ini = op.de || (ult ? addDias(ult, -2) : addDias(hoje, -10)); const fimB = op.ate || hoje;
+  if (!op.de && inicio && ini < inicio) ini = inicio;
+  if (ini > fimB) ini = fimB;
   const [{ data: procs }, { data: clis }] = await Promise.all([
     admin.from("processos").select("id,numero,numeros_vinculados,cliente_id,segredo,monitorar_djen,acao,vara").eq("user_id", dono),
     admin.from("clientes").select("id,nome").eq("user_id", dono),
