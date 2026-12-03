@@ -72,3 +72,29 @@ test('processo com o mesmo número é encontrado, inclusive como número vincula
   assert.equal(vf(lista, '', null), null, 'sem número não bloqueia');
   assert.equal(vf(lista, '5000009-99.2026.8.13.0433', null), null);
 });
+
+test('apensamento: só um nível, sem apensar a si mesmo', () => {
+  const apensosDe = f('apensosDe'), erroApenso = f('erroApenso');
+  const L = [{ id: 'A' }, { id: 'B', apenso_de: 'A' }, { id: 'C' }, { id: 'D', apenso_de: 'C' }, { id: 'E' }];
+  assert.deepEqual(apensosDe(L, 'A').map(p => p.id), ['B']);
+  assert.equal(apensosDe(L, 'E').length, 0);
+  assert.equal(erroApenso(L, 'E', 'A'), '');
+  assert.equal(erroApenso(L, 'E', ''), '');
+  assert.match(erroApenso(L, 'A', 'A'), /ele mesmo/);
+  assert.match(erroApenso(L, 'E', 'B'), /já é apenso/);
+  assert.match(erroApenso(L, 'A', 'C'), /tem apensos/);
+  assert.match(erroApenso(L, 'E', 'X'), /não encontrado/);
+  assert.equal(erroApenso(L, null, 'A'), '');
+});
+
+test('etiqueta repetida é reconhecida mesmo com acento, maiúscula ou espaço diferente', () => {
+  const etiquetaIgual = f('etiquetaIgual'), limpaEtq = f('limpaEtq');
+  const L = [{ id: '1', nome: 'Êxito' }, { id: '2', nome: 'Previdenciário' }];
+  assert.equal(etiquetaIgual(L, 'exito').id, '1');
+  assert.equal(etiquetaIgual(L, '  ÊXITO ').id, '1');
+  assert.equal(etiquetaIgual(L, 'previdenciario').id, '2');
+  assert.equal(etiquetaIgual(L, 'Previdenciário', '2'), null);
+  assert.equal(etiquetaIgual(L, 'Trabalhista'), null);
+  assert.equal(etiquetaIgual(L, '   '), null);
+  assert.equal(limpaEtq('  Urgente   hoje '), 'Urgente hoje');
+});
