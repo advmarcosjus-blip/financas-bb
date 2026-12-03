@@ -1,0 +1,60 @@
+"""Robô de emissão acionado pelo sistema (workflow nfse-emitir.yml).
+
+1. Pega um token de identidade do GitHub (OIDC), que o servidor confere.
+2. Busca no servidor os dados da emissão pedida (pelo id).
+3. Emite com nfse.processar() e devolve o resultado ao servidor.
+Não imprime dados de clientes no log (o log do GitHub pode ser público).
+"""
+import os, sys
+import httpx
+import nfse
+
+
+def token_oidc():
+    url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=financas-bb"
+    r = httpx.get(url, headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}, timeout=30)
+    r.raise_for_status()
+    return r.json()["value"]
+
+
+def conexao():
+    """Endereço e chave pública (anon) do servidor, lidos do próprio app-base.js do repositório."""
+    import re
+    txt = open(os.path.join(os.path.dirname(__file__), "..", "app-base.js"), encoding="utf-8").read()
+    i = 0 if os.environ.get("NFSE_TESTE") == "1" else 1
+    url = re.search(r"const SUPABASE_URL = AMB_TESTE \? '([^']+)' : '([^']+)'", txt).group(i + 1)
+    anon = re.search(r"const SUPABASE_ANON_JWT = AMB_TESTE \? '([^']+)' : '([^']+)'", txt).group(i + 1)
+    return url, anon
+
+
+def main():
+    url, anon = conexao()
+    funcao = url.rstrip("/") + "/functions/v1/nfse"
+    ident = os.environ["NFSE_ID"]
+    cab = {"Authorization": "Bearer " + anon, "apikey": anon, "x-robo-token": token_oidc()}
+
+    def chama(acao, **kw):
+        r = httpx.post(funcao, json={"acao": acao, "id": ident, **kw}, headers=cab, timeout=60)
+        j = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        if r.status_code != 200:
+            raise SystemExit(f"Servidor recusou '{acao}': {j.get('erro') or r.status_code}")
+        return j
+
+    d = chama("dados")
+    os.environ.update({
+        "NFSE_AMBIENTE": d["ambiente"], "NFSE_SERIE": str(d["serie"]), "NFSE_NDPS": str(d["ndps"]),
+        "NFSE_VALOR": str(d["valor"]), "NFSE_DESCRICAO": d["descricao"], "NFSE_COMPETENCIA": d["competencia"],
+        "NFSE_TOMA_DOC": d.get("toma_doc") or "", "NFSE_TOMA_NOME": d.get("toma_nome") or "",
+    })
+    try:
+        out = nfse.processar()
+    except Exception as e:  # sempre devolve algo ao servidor
+        out = {"ok": False, "erro": f"Falha no robô: {type(e).__name__}: {e}"}
+    chama("resultado", ok=bool(out.get("ok")), numero=out.get("numero"), chave=out.get("chave"),
+          erro=out.get("erro"), nfse_xml=out.get("nfse_xml"))
+    print("Emissão", "concluída: NFS-e nº " + str(out.get("numero")) if out.get("ok") else "recusada (detalhes no sistema).")
+    return 0 if out.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
