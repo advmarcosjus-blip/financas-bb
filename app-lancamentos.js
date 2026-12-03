@@ -251,6 +251,8 @@ window.baixar = id => {
   // valor bruto da parcela (se uma baixa anterior alterou o valor sem quitar, volta ao original)
   const bruto=x=>Number(x.antecipacao && !x.pago && x.valor_original!=null ? x.valor_original : x.valor);
   if(!serie.length) serie.push(l);
+  // receita no cartão: o valor líquido que cai na conta é menor; a diferença vira despesa de taxa e a receita fica com o preço cheio
+  const cartao=rec && /cart/i.test(l.forma_pagamento||'');
   const temSerie=rec && (serie.length>1 || l.antecipacao), totSerie=Math.round(serie.reduce((a,x)=>a+bruto(x),0)*100)/100;
   abrirModal(`<h3>${rec?'Registrar recebimento':'Registrar pagamento'}</h3>
   ${temSerie?`<div class="card" style="margin:0 0 12px;padding:10px 14px;background:#f4f7fc"><label class="chk" style="margin:0"><input type="checkbox" id="bxAnt" ${l.antecipacao?'checked':''}> <b>Cartão com antecipação: ${serie.length>1?`baixar todas as ${serie.length} parcelas em aberto`:'receber pelo valor líquido'}</b> (${brl(totSerie)})</label>
@@ -272,6 +274,7 @@ window.baixar = id => {
   const dif=()=>{ if(ant()){ const v=Number($('#bxV').value)||0, t=Math.round((totSerie-v)*100)/100, el=$('#bxDif'); $('#bxParcialW').classList.add('hidden');
       el.innerHTML = t>0.004 ? `<span class="pill late">Taxa do cartão: ${brl(t)}</span> <span class="muted">(${(t/totSerie*100).toFixed(2).replace('.',',')}% do total)</span>` : '<span class="muted">Sem taxa.</span>'; return; }
     const v=Number($('#bxV').value)||0, d=Math.round((v-prev)*100)/100, el=$('#bxDif');
+    if(cartao && d<0){ $('#bxParcialW').classList.add('hidden'); el.innerHTML=`<span class="pill late">Taxa do cartão: ${brl(-d)}</span> <span class="muted">(${(-d/prev*100).toFixed(2).replace('.',',')}% · a receita fica com o valor cheio e a taxa vira despesa)</span>`; return; }
     $('#bxParcialW').classList.toggle('hidden', !(d<0));
     if(Math.abs(d)<0.005){ el.innerHTML='<span class="muted">Mesmo valor previsto.</span>'; return; }
     el.innerHTML = d>0 ? `<span class="pill late">Acréscimo de ${brl(d)}</span> <span class="muted">(${(d/prev*100).toFixed(2).replace('.',',')}% sobre o previsto: juros, multa ou correção)</span>`
@@ -289,17 +292,31 @@ window.baixar = id => {
     const nf=nfResp(); if(nf===null){ toast(document.querySelector('input[name=bxNf]:checked')?'Informe o número da nota fiscal.':'Responda se a nota fiscal foi emitida.'); return; }
     if(ant()){
       if(v>totSerie+0.004){ toast('O líquido não pode ser maior que o total das parcelas.'); return; }
-      const ids=serie.map(x=>x.id), updA={pago:true,data_pagamento:d,conta_id:c,antecipacao:true};
+      const antec=!!(l.antecipacao||serie.length>1), ids=serie.map(x=>x.id), updA={pago:true,data_pagamento:d,conta_id:c,antecipacao:antec};
       for(const x of serie){ const u={...updA, valor:bruto(x), valor_original:null, ...(x.declarado?nf:{})}; await q(sb.from('lancamentos').update(u).eq('id',x.id)); Object.assign(x,u); }
       const taxa=Math.round((totSerie-v)*100)/100;
       if(taxa>0.004){
         const cat=S.categorias.find(x=>x.escopo===l.escopo && x.tipo==='despesa' && /tarifa|taxa/i.test(x.nome));
         const ref=l.obs&&/^Contrato nº/.test(l.obs)?l.obs.replace(/ \(contrato excluído\)$/,''):l.descricao;
         const nomeC=byId(S.contas,c)?.nome||'';
-        const desp={escopo:l.escopo,tipo:'despesa',descricao:'Taxa bancária'+(nomeC?' '+nomeC:'')+' · antecipação do cartão · '+ref,valor:taxa,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:c,categoria_id:cat?.id||null,cliente_id:l.cliente_id||null,processo_id:l.processo_id||null,contrato_id:l.contrato_id||null};
+        const desp={escopo:l.escopo,tipo:'despesa',descricao:'Taxa bancária'+(nomeC?' '+nomeC:'')+(antec?' · antecipação do cartão · ':' · taxa do cartão · ')+ref,valor:taxa,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:c,categoria_id:cat?.id||null,cliente_id:l.cliente_id||null,processo_id:l.processo_id||null,contrato_id:l.contrato_id||null};
         const ins=await q(sb.from('lancamentos').insert(desp).select()); S.lanc=ins.concat(S.lanc);
       }
-      fecharModal(); toast(`${ids.length} parcelas baixadas${taxa>0.004?' · taxa de '+brl(taxa)+' lançada':''}.`); render(); return;
+      fecharModal(); toast(`${ids.length>1?ids.length+' parcelas baixadas':'Baixa registrada'}${taxa>0.004?' · taxa de '+brl(taxa)+' lançada':''}.`); render();
+      if(nfSistema) setTimeout(()=>emitirNfse(id),300);
+      return;
+    }
+    if(cartao && v<prev-0.004){
+      const taxa=Math.round((prev-v)*100)/100;
+      const upd={pago:true,data_pagamento:d,conta_id:c,...nf};
+      await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
+      const cat=S.categorias.find(x=>x.escopo===l.escopo && x.tipo==='despesa' && /tarifa|taxa/i.test(x.nome));
+      const nomeC=byId(S.contas,c)?.nome||'';
+      const desp={escopo:l.escopo,tipo:'despesa',descricao:'Taxa bancária'+(nomeC?' '+nomeC:'')+' · taxa do cartão · '+l.descricao,valor:taxa,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:c,categoria_id:cat?.id||null,cliente_id:l.cliente_id||null,processo_id:l.processo_id||null,contrato_id:l.contrato_id||null};
+      const ins=await q(sb.from('lancamentos').insert(desp).select()); S.lanc=ins.concat(S.lanc);
+      fecharModal(); toast('Baixa registrada · taxa do cartão de '+brl(taxa)+' lançada.'); render();
+      if(nfSistema) setTimeout(()=>emitirNfse(id),300);
+      return;
     }
     const parcial = v<prev && document.querySelector('input[name=bxModo]:checked')?.value==='parcial';
     const resto=Math.round((prev-v)*100)/100;
@@ -424,7 +441,7 @@ window.emitirNfse = id => {
   <div class="card" style="margin:0 0 12px;padding:8px 12px;background:${AMB_TESTE?'#fff4e0':'#eaf6ee'};font-size:13px">${AMB_TESTE?'<b>Ambiente de teste:</b> a nota vai para a produção restrita do governo e <b>não tem valor fiscal</b>.':'<b>Nota real:</b> será emitida no Emissor Nacional em nome do escritório.'}</div>
   <div class="fgrid">
     <div class="s2" style="margin-bottom:10px"><span class="muted" style="font-size:12.5px">Tomador</span><br>${c?`<b>${esc(c.nome)}</b> · ${esc(mascaraDoc(doc))}`:'<span class="neg">Lançamento sem cliente vinculado</span>'}${c&&![11,14].includes(doc.length)?' <span class="pill late">sem CPF/CNPJ válido</span>':''}</div>
-    <label class="f"><span>Valor do serviço</span><input value="${brl(l.valor)}" disabled style="background:#f4f5f7"></label>
+    <label class="f"><span>Valor do serviço</span><input value="${brl(valorNf(l))}" disabled style="background:#f4f5f7"></label>
     <label class="f"><span>Competência</span><input id="nfComp" type="date" value="${l.data_pagamento||hoje()}"></label>
     <label class="f s2"><span>Descrição do serviço</span><textarea id="nfDesc" rows="3">${esc(desc)}</textarea></label>
     <div class="s2 muted" style="font-size:12.5px;margin-bottom:8px">Serviço 17.14.01 (Advocacia) · Turmalina/MG · ISS não retido · Simples Nacional</div>
@@ -466,6 +483,8 @@ document.addEventListener('click', async e => {
   const t=setTimeout(()=>{ if(btn.dataset.busy) btn.innerHTML='Salvando…'; },250);
   try{ await f.call(btn,e); } finally { clearTimeout(t); delete btn.dataset.busy; btn.innerHTML=txt; btn.style.opacity=''; btn.style.cursor=''; }
 }, true);
+// valor da nota: no cartão vale o preço cheio cobrado do cliente, não o líquido que caiu na conta
+const valorNf = l => /cart/i.test(l.forma_pagamento||'') && l.valor_original!=null && Number(l.valor_original)>Number(l.valor) ? Number(l.valor_original) : Number(l.valor);
 const FORMAS_PG = ['Pix','Boleto','Cartão de crédito','Cartão de débito','Transferência (TED/DOC)','Dinheiro','Cheque','Débito automático','Outro'];
 window.formaPg = t => { t=String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); if(!t) return null; if(/pix/.test(t)) return 'Pix'; if(/boleto/.test(t)) return 'Boleto'; if(/cart.*cred|credito/.test(t)) return 'Cartão de crédito'; if(/debito autom/.test(t)) return 'Débito automático'; if(/cart.*deb|debito/.test(t)) return 'Cartão de débito'; if(/cheque/.test(t)) return 'Cheque'; if(/dinheiro|especie/.test(t)) return 'Dinheiro'; if(/transf|ted|doc/.test(t)) return 'Transferência (TED/DOC)'; if(/cart/.test(t)) return 'Cartão de crédito'; return 'Outro'; };
 function abrirModal(html, opts={}){ delete $('#modalBox').dataset.tipo; modalSujo=false; $('#modalBox').classList.toggle('largo',!!opts.largo); $('#modalBox').classList.toggle('medio',!!opts.medio); $('#modalBox').innerHTML=html; $('#modal').classList.remove('hidden'); const f=$('#modalBox').querySelector('input:not([type=checkbox]),select'); if(f) setTimeout(()=>f.focus(),30); }
