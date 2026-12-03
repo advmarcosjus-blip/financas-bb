@@ -1192,9 +1192,11 @@ VIEWS.p_documentos = () => {
       const rows=[];
       if(_ent>0){ const cartE=/cart/i.test(_fe||''), ne=_ne||1, ge=ne>1?uuid():null, ve=Math.round(_ent/ne*100)/100;
         const extraE={forma_pagamento:window.formaPg?window.formaPg(_fe):null, antecipacao:cartE&&$('#dAntec')?.checked!==false};
-        for(let i=0;i<ne;i++){ const v=cartE?addMeses(_ve,i+1):addMeses(_ve,i); rows.push({...base,...extraE,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:i===ne-1?Math.round((_ent-ve*(ne-1))*100)/100:ve,data:v,vencimento:v,grupo_id:ge,parcela:ne>1?i+1:null,total_parcelas:ne>1?ne:null}); } }
+        const antE=cartE&&$('#dAntec')?.checked!==false;
+        for(let i=0;i<ne;i++){ const v=antE?proxUtilBanco(_ve):cartE?addMeses(_ve,i+1):addMeses(_ve,i); rows.push({...base,...extraE,descricao:`Honorários ${d.objeto||''} · entrada`.replace(/\s+/g,' '),valor:i===ne-1?Math.round((_ent-ve*(ne-1))*100)/100:ve,data:v,vencimento:v,grupo_id:ge,parcela:ne>1?i+1:null,total_parcelas:ne>1?ne:null}); } }
       const g=_n>1?uuid():null;
-      for(let i=0;i<_n;i++){ const v=addMeses(_v1,i); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:(i===_n-1&&_vu?_vu:_vp),data:v,vencimento:v,grupo_id:g,parcela:_n>1?i+1:null,total_parcelas:_n>1?_n:null}); }
+      const antP=/cart/i.test(_fp||'')&&$('#dAntec')?.checked!==false, dCtr=$('#dData').value||hoje();
+      for(let i=0;i<_n;i++){ const v=antP?proxUtilBanco(dCtr):addMeses(_v1,i); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:(i===_n-1&&_vu?_vu:_vp),data:v,vencimento:v,grupo_id:g,parcela:_n>1?i+1:null,total_parcelas:_n>1?_n:null}); }
       if(!rows.length){ const v=_v1||$('#dData').value||hoje(); rows.push({...base,descricao:`Honorários ${d.objeto||''}`.replace(/\s+/g,' ').trim(),valor:_tot,data:v,vencimento:v}); }
       // na edição, parcelas já pagas ou com boleto emitido ficam como estão e não são recriadas
       const mes=x=>(x.vencimento||x.data||'').slice(0,7), ehEnt=x=>/· entrada/.test(x.descricao||'');
@@ -1202,9 +1204,9 @@ VIEWS.p_documentos = () => {
       if(rows.length){ const r=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=r.concat(S.lanc); toast(`${rows.length} lançamento(s) de honorários ${kEd?'refeitos':'criados'} no financeiro.`+(manter.length?` ${manter.length} pago(s)/com boleto mantido(s).`:'')); }
     }
   }
-  const formaCartao=()=>{ const f=$('#c_forma_pagamento'); if(!f) return; const cart=/cart/i.test(f.value), cartE=/cart/i.test($('#c_forma_entrada')?.value||''); $('#dAntecW')?.classList.toggle('hidden',!(cart||cartE)); { const ne=Number($('#c_n_entrada')?.value)||1, ent=Number($('#c_entrada')?.value)||0, i=$('#cNEntInfo'); if(i) i.textContent = ne>1&&ent>0 ? `${ne}x de ${brl(Math.round(ent/ne*100)/100)}`+(cartE?' · recebimento mês a mês, a partir de 30 dias':'') : ''; } const v1=$('#c_venc_parcela1'); if(v1){ v1.disabled=cart; v1.style.background=cart?'#f4f5f7':''; v1.title=cart?'No cartão, as parcelas seguem a fatura do cliente':''; } };
+  const formaCartao=()=>{ const f=$('#c_forma_pagamento'); if(!f) return; const cart=/cart/i.test(f.value), cartE=/cart/i.test($('#c_forma_entrada')?.value||''); $('#dAntecW')?.classList.toggle('hidden',!(cart||cartE)); { const ne=Number($('#c_n_entrada')?.value)||1, ent=Number($('#c_entrada')?.value)||0, i=$('#cNEntInfo'); if(i) i.textContent = ne>1&&ent>0 ? `${ne}x de ${brl(Math.round(ent/ne*100)/100)}`+(cartE?($('#dAntec')?.checked!==false?' · com antecipação, todas caem 1 dia útil após a data da entrada':' · sem antecipação, mês a mês a partir de 30 dias'):'') : ''; } const v1=$('#c_venc_parcela1'); if(v1){ v1.disabled=cart; v1.style.background=cart?'#f4f5f7':''; v1.title=cart?'No cartão, as parcelas seguem a fatura do cliente':''; } };
   document.addEventListener('input',e=>{ if(['c_forma_pagamento','c_forma_entrada','c_n_entrada','c_entrada'].includes(e.target.id)) formaCartao(); });
-  document.addEventListener('change',e=>{ if(['c_forma_pagamento','c_forma_entrada','c_n_entrada'].includes(e.target.id)) formaCartao(); });
+  document.addEventListener('change',e=>{ if(['c_forma_pagamento','c_forma_entrada','c_n_entrada','dAntec'].includes(e.target.id)) formaCartao(); });
   $('#dSalvar').onclick=async()=>{ $('#dErr').textContent='';
     const ctr=document.querySelector('input[name=dCtr]:checked')?.value; if(!ctr){ $('#dErr').textContent='Escolha o modelo de contrato para salvar as informações.'; return; }
     let d; try{ d=dadosDoc(); }catch(e){ $('#dErr').textContent=e.message; return; }
@@ -1553,6 +1555,9 @@ const oabsMonitoradas = () => lerPref('oabs_djen') || [{num:'161542', uf:'MG'}];
 function pascoa(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mes=Math.floor((h+l-7*m+114)/31),dia=((h+l-7*m+114)%31)+1; return new Date(y,mes-1,dia,12); }
 const _fer={};
 function feriados(y){ if(_fer[y]) return _fer[y]; const s=new Set(['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'].map(x=>y+'-'+x)); const p=pascoa(y); p.setDate(p.getDate()-2); s.add(isoDe(p)); return _fer[y]=s; }
+// dia útil bancário: sem fim de semana, feriados nacionais e carnaval (sem recesso forense)
+function proxUtilBanco(iso){ const ok=v=>{ const w=new Date(v+'T12:00').getDay(); if(w===0||w===6) return false; const y=+v.slice(0,4); if(feriados(y).has(v)) return false; const p=pascoa(y), c=[48,47].map(n=>{ const d=new Date(p); d.setDate(d.getDate()-n); return isoDe(d); }); return !c.includes(v); }; let x=addDias(iso,1); while(!ok(x)) x=addDias(x,1); return x; }
+window.proxUtilBanco=proxUtilBanco;
 const recesso = iso => { const md=iso.slice(5); return md>='12-20' || md<='01-20'; };
 const diaUtil = iso => { const d=new Date(iso+'T12:00'), w=d.getDay(); return w!==0 && w!==6 && !feriados(+iso.slice(0,4)).has(iso) && !recesso(iso); };
 const proxUtil = iso => { let x=addDias(iso,1); while(!diaUtil(x)) x=addDias(x,1); return x; };
