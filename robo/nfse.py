@@ -265,7 +265,18 @@ def importar(max_paginas=40):
     notas, canceladas, nsu, docs = {}, set(), int(env("NFSE_NSU", "0")), 0
     with tempfile.TemporaryDirectory() as d, _cliente(chave, cert, extras, d) as cli:
         for _ in range(max_paginas):
-            r = cli.get(f"{ADN[amb]}/DFe/{nsu}", params={"cnpjConsulta": cnpj, "lote": "true"})
+            r = None
+            for tentativa in range(5):  # o ADN às vezes derruba a conexão sem responder: espera e tenta de novo
+                try:
+                    r = cli.get(f"{ADN[amb]}/DFe/{nsu}", params={"cnpjConsulta": cnpj, "lote": "true"})
+                    if r.status_code in (429, 502, 503, 504):
+                        raise httpx.TransportError(f"HTTP {r.status_code}")
+                    break
+                except httpx.TransportError:
+                    if tentativa == 4:
+                        raise
+                    import time
+                    time.sleep(5 * (tentativa + 1))
             j = _json(r)
             lote = (j.get("LoteDFe") or j.get("loteDFe")) if isinstance(j, dict) else None
             if r.status_code not in (200, 404) and not lote:
@@ -284,6 +295,9 @@ def importar(max_paginas=40):
                     continue
                 m = re.search(r'<infNFSe[^>]*Id="NFS(\d{50})"', x)
                 if m and "<nNFSe>" in x:
+                    emit = re.search(r"<emit>.*?<CNPJ>(\d+)</CNPJ>", x, re.S)
+                    if not emit or emit.group(1) != cnpj:
+                        continue  # nota em que o escritório é tomador, não emitente
                     n = re.search(r"<nNFSe>(\d+)</nNFSe>", x).group(1)
                     notas[m.group(1)] = {"chave": m.group(1), "numero": str(int(n)), "xml": x}
                     continue
