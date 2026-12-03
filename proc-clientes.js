@@ -247,10 +247,11 @@ window.formCliente = (id, aoSalvar) => {
     <div id="kPjeLista" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
   </div>
   <div class="fgrid">
+    <label class="f"><span id="kDocL">CPF</span><input id="kDoc" value="${esc(c.documento||'')}" placeholder="CPF ou CNPJ" inputmode="numeric" ${id?'':'autofocus'}></label>
+    <div class="s3" id="kDocSt" style="align-self:end;margin-bottom:14px;font-size:13px"></div>
     <label class="f"><span>Tipo</span><select id="kTipo"><option value="PF">Pessoa física</option><option value="PJ">Pessoa jurídica</option></select></label>
     <label class="f"><span>Gênero (para os documentos)</span><select id="kGen"><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option></select></label>
     <label class="f s2"><span>Nome completo</span><input id="kNome" value="${esc(c.nome)}"></label>
-    <label class="f"><span id="kDocL">CPF</span><input id="kDoc" value="${esc(c.documento||'')}"></label>
     <label class="f"><span>Nascimento</span><input id="kNasc" type="date" value="${c.nascimento||''}"></label>
     <label class="f"><span>RG</span><input id="kRg" value="${esc(c.rg||'')}"></label>
     <label class="f"><span>Órgão expedidor</span><input id="kOrg" value="${esc(c.orgao_rg||'')}" placeholder="PCMG"></label>
@@ -325,7 +326,6 @@ window.formCliente = (id, aoSalvar) => {
   $('#kTipo').onchange=ajusta; $('#kNasc').addEventListener('change',ajusta); $('#kInc').onchange=ajusta; $('#kRep').onchange=ajusta; ajusta();
   $('#kRepNovo').onclick=()=>{ const est=coletar(); formCliente(null, novo=>{ formCliente(id, aoSalvar); setTimeout(()=>{ restaurar(est); $('#kRep').innerHTML+= ''; if(![...$('#kRep').options].some(o=>o.value===novo.id)) $('#kRep').add(new Option(novo.nome, novo.id)); $('#kRep').value=novo.id; ajusta(); },50); }); };
   $('#kGen').onchange=()=>{ const g=$('#kGen').value, n=$('#kNac'); if(/^brasileir/.test(n.value)||!n.value) n.value = g==='F'?'brasileira':g==='M'?'brasileiro':'brasileiro(a)'; };
-  $('#kDoc').onblur=()=>{ $('#kDoc').value=mascaraDoc($('#kDoc').value); };
   $('#kTel').onblur=()=>{ $('#kTel').value=mascaraTel($('#kTel').value); };
   const prev=()=>{ $('#kEndPrev').textContent = 'Nos documentos: ' + (montarEndereco(lerEnd()) || '—'); };
   ['kTipoLog','kLog','kNum','kComp','kBai','kCid','kUf','kCep'].forEach(i=>{ $('#'+i).addEventListener('input',prev); $('#'+i).addEventListener('change',prev); });
@@ -339,6 +339,35 @@ window.formCliente = (id, aoSalvar) => {
     }catch(e){ $('#kCepSt').textContent='Não foi possível consultar o CEP. Preencha à mão.'; } };
   $('#kCep').addEventListener('blur',buscaCep); $('#kCep').addEventListener('input',()=>{ if($('#kCep').value.replace(/\D/g,'').length===8) buscaCep(); });
   prev();
+  // CPF/CNPJ primeiro: confere os dígitos, avisa se já existe cliente com o mesmo número e, se for CNPJ, preenche com os dados públicos da Receita
+  let docOk=true, docDup=null, cnpjBuscado='';
+  const buscaCnpj=async d=>{ const st=$('#kDocSt');
+    st.insertAdjacentHTML('beforeend',' <span class="muted" id="kCnpjSt">Buscando dados do CNPJ na Receita...</span>');
+    try{ const r=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+d); if(!r.ok) throw new Error(r.status); const j=await r.json();
+      const vazio=s=>!$(s).value.trim(), poe=(s,v)=>{ if(v && vazio(s)) $(s).value=v; };
+      poe('#kNome', j.razao_social); poe('#kEmail', (j.email||'').toLowerCase());
+      if(j.ddd_telefone_1 && vazio('#kTel')) $('#kTel').value=mascaraTel(j.ddd_telefone_1);
+      if(j.cep && vazio('#kCep')) $('#kCep').value=String(j.cep).replace(/\D/g,'').replace(/^(\d{5})(\d{3})$/,'$1-$2');
+      const tl=TIPOS_LOG.find(t=>t.toLowerCase()===(j.descricao_tipo_de_logradouro||'').toLowerCase()); if(tl && !$('#kTipoLog').value) $('#kTipoLog').value=tl;
+      poe('#kLog', tit(j.logradouro||'')); poe('#kNum', j.numero==='SN'?'s/n':j.numero); poe('#kComp', tit(j.complemento||'')); poe('#kBai', tit(j.bairro||'')); poe('#kCid', tit(j.municipio||''));
+      if(j.uf && !$('#kUf').value) $('#kUf').value=j.uf; prev();
+      const sit=(j.descricao_situacao_cadastral||'').toUpperCase();
+      $('#kCnpjSt').outerHTML = sit && sit!=='ATIVA' ? ` <span class="neg">Situação na Receita: ${esc(sit)}.</span> <span class="muted">Dados preenchidos, confira.</span>` : ' <span class="muted">Dados da Receita preenchidos (razão social e endereço). Confira.</span>';
+    }catch(e){ const x=$('#kCnpjSt'); if(x) x.textContent='Não foi possível consultar o CNPJ agora. Preencha à mão.'; } };
+  const checaDoc=async final=>{ const d=soDigitos($('#kDoc').value), st=$('#kDocSt'); docOk=true; docDup=null;
+    if(!d){ st.innerHTML='<span class="muted">Comece pelo CPF ou CNPJ: o sistema confere o número e avisa se o cliente já está cadastrado.</span>'; return; }
+    if(d.length!==11 && d.length!==14){ if(final){ docOk=false; st.innerHTML='<span class="neg">Número incompleto: CPF tem 11 dígitos e CNPJ, 14.</span>'; } else st.textContent=''; return; }
+    const pj=d.length===14; if($('#kTipo').value!==(pj?'PJ':'PF')){ $('#kTipo').value=pj?'PJ':'PF'; ajusta(); }
+    const t=tipoDoc(d);
+    if(t==='invalido'){ docOk=false; st.innerHTML=`<span class="neg">✕ ${pj?'CNPJ':'CPF'} inválido: os dígitos não conferem. Confira o número.</span>`; return; }
+    const dup=clienteComDoc(S.clientes,d,id);
+    if(dup){ docDup=dup; st.innerHTML=`<span class="neg">⚠ Este ${t.toUpperCase()} já está cadastrado para <b>${esc(dup.nome)}</b>.</span> <button type="button" class="btn sm" id="kDupAbrir">Abrir esse cadastro</button>`;
+      $('#kDupAbrir').onclick=()=>{ modalSujo=false; fecharModal(); abrirCliente(dup.id); }; return; }
+    st.innerHTML=`<span style="color:var(--ok)">✓ ${t.toUpperCase()} válido</span>`;
+    if(final && t==='cnpj' && !id && cnpjBuscado!==d){ cnpjBuscado=d; await buscaCnpj(d); } };
+  $('#kDoc').addEventListener('input',()=>checaDoc(false));
+  $('#kDoc').addEventListener('blur',()=>{ $('#kDoc').value=mascaraDoc($('#kDoc').value); checaDoc(true); });
+  checaDoc(false);
   function coletar(){ const o={}; document.querySelectorAll('#modalBox input, #modalBox select, #modalBox textarea').forEach(e=>{ if(e.id) o[e.id]= e.type==='checkbox'?e.checked:e.value; }); return o; }
   function restaurar(o){ Object.entries(o).forEach(([k,v])=>{ const e=document.getElementById(k); if(!e) return; if(e.type==='checkbox') e.checked=v; else e.value=v; }); }
   $('#kOk').onclick = async () => {
@@ -348,8 +377,10 @@ window.formCliente = (id, aoSalvar) => {
     row.endereco = montarEndereco(row) || (c.endereco && !row.logradouro ? c.endereco : null);
     if(!row.nome){ $('#kErr').textContent='Informe o nome.'; return; }
     if(precisaRep(row) && !row.representante_id && !$('#kOk').dataset.ok){ $('#kErr').innerHTML = (row.tipo==='PJ'?'Pessoa jurídica':'Cliente menor ou incapaz')+' sem representante: os documentos não poderão ser gerados até informar. Clique em Salvar de novo para salvar assim mesmo.'; $('#kOk').dataset.ok='1'; return; }
-    const docDig=(row.documento||'').replace(/\D/g,'');
-    if(docDig){ const dup=S.clientes.find(x=>x.id!==id && (x.documento||'').replace(/\D/g,'')===docDig); if(dup){ $('#kErr').textContent='Já existe cliente com este CPF/CNPJ: '+dup.nome; return; } }
+    // CPF/CNPJ: número precisa ser válido e não pode existir em outro cliente (o banco também impede)
+    if(row.documento && tipoDoc(row.documento)==='invalido'){ checaDoc(true); $('#kErr').textContent='CPF/CNPJ inválido: confira o número antes de salvar.'; $('#kDoc').focus(); return; }
+    const dup=clienteComDoc(S.clientes,row.documento,id);
+    if(dup){ checaDoc(true); $('#kErr').innerHTML='Não é possível salvar: já existe cliente cadastrado com este CPF/CNPJ (<b>'+esc(dup.nome)+'</b>).'; toast('CPF/CNPJ já cadastrado para '+dup.nome+'.'); return; }
     let novo;
     if(id){ await q(sb.from('clientes').update(row).eq('id',id)); Object.assign(c,row); novo=c; }
     else { const d=await q(sb.from('clientes').insert(row).select()); S.clientes.push(d[0]); novo=d[0]; }
