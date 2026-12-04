@@ -260,7 +260,7 @@ window.baixar = id => {
   <div class="fgrid"><label class="f"><span>Valor previsto</span><input value="${brl(prev)}" disabled style="background:#f4f5f7"></label>
   <label class="f"><span>Valor ${rec?'recebido':'pago'}</span><input id="bxV" type="number" step="0.01" value="${prev.toFixed(2)}"></label>
   <div class="s2" id="bxDif" style="margin:-4px 0 10px;font-size:13px"></div>
-  <div class="s2 hidden" id="bxParcialW" style="margin-bottom:10px"><label class="chk" style="margin-bottom:4px"><input type="radio" name="bxModo" value="desconto" checked> Quitado com desconto (nada fica em aberto)</label><label class="chk"><input type="radio" name="bxModo" value="parcial"> Pagamento parcial (o restante continua em aberto)</label></div>
+  <div class="s2 hidden" id="bxParcialW" style="margin-bottom:10px"><label class="chk" style="margin-bottom:4px"><input type="radio" name="bxModo" value="ajuste"> Ajuste do valor: conta que varia (água, luz, parcela reajustada), não é desconto nem juros</label><label class="chk bxMenos" style="margin-bottom:4px"><input type="radio" name="bxModo" value="desconto"> Quitado com desconto (nada fica em aberto)</label><label class="chk bxMenos"><input type="radio" name="bxModo" value="parcial"> Pagamento parcial (o restante continua em aberto)</label><label class="chk bxMais"><input type="radio" name="bxModo" value="acrescimo"> Acréscimo: juros, multa ou correção por atraso</label></div>
   <label class="f"><span>Data</span><input id="bxD" type="date" value="${hoje()}"></label>
   <label class="f"><span>Conta</span><select id="bxC">${contas.map(c=>`<option value="${c.id}" ${c.id===l.conta_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label></div>
   ${perguntaNf?`<div class="card" style="margin:4px 0 12px;padding:10px 14px;background:#fff8ec"><b>Receita declarada: a nota fiscal foi emitida?</b>
@@ -271,12 +271,20 @@ window.baixar = id => {
   const ant=()=>!!$('#bxAnt')?.checked;
   const contaC6=contas.find(x=>/\bc6\b/i.test(x.nome));
   const modoAnt=()=>{ const on=ant(); if(on && contaC6) $('#bxC').value=contaC6.id; $('#bxV').value=(on?totSerie:prev).toFixed(2); $('#bxV').closest('label').querySelector('span').textContent=on?'Valor líquido recebido (todas)':'Valor '+(rec?'recebido':'pago'); $('#bxV').closest('.fgrid').querySelector('input[disabled]').value=brl(on?totSerie:prev); dif(); };
+  let bxSinal=0; const modoBx=()=>document.querySelector('input[name=bxModo]:checked')?.value;
+  document.querySelectorAll('input[name=bxModo]').forEach(r=>r.onchange=()=>dif());
   const dif=()=>{ if(ant()){ const v=Number($('#bxV').value)||0, t=Math.round((totSerie-v)*100)/100, el=$('#bxDif'); $('#bxParcialW').classList.add('hidden');
       el.innerHTML = t>0.004 ? `<span class="pill late">Taxa do cartão: ${brl(t)}</span> <span class="muted">(${(t/totSerie*100).toFixed(2).replace('.',',')}% do total)</span>` : '<span class="muted">Sem taxa.</span>'; return; }
     const v=Number($('#bxV').value)||0, d=Math.round((v-prev)*100)/100, el=$('#bxDif');
     if(cartao && d<0){ $('#bxParcialW').classList.add('hidden'); el.innerHTML=`<span class="pill late">Taxa do cartão: ${brl(-d)}</span> <span class="muted">(${(-d/prev*100).toFixed(2).replace('.',',')}% · a receita fica com o valor cheio e a taxa vira despesa)</span>`; return; }
-    $('#bxParcialW').classList.toggle('hidden', !(d<0));
-    if(Math.abs(d)<0.005){ el.innerHTML='<span class="muted">Mesmo valor previsto.</span>'; return; }
+    // diferença de valor: ajuste (conta variável), desconto, parcial (se menor) ou acréscimo (se maior)
+    const sinal = Math.abs(d)<0.005 ? 0 : d>0 ? 1 : -1;
+    $('#bxParcialW').classList.toggle('hidden', !sinal);
+    document.querySelectorAll('.bxMenos').forEach(x=>x.classList.toggle('hidden', sinal!==-1)); document.querySelectorAll('.bxMais').forEach(x=>x.classList.toggle('hidden', sinal!==1));
+    if(sinal && sinal!==bxSinal){ const pad = l.recorrente ? 'ajuste' : sinal<0 ? 'desconto' : 'acrescimo'; document.querySelector(`input[name=bxModo][value=${pad}]`).checked=true; }
+    bxSinal=sinal;
+    if(!sinal){ el.innerHTML='<span class="muted">Mesmo valor previsto.</span>'; return; }
+    if(modoBx()==='ajuste'){ el.innerHTML=`<span class="pill neu">Valor ajustado: ${brl(Math.abs(d))} ${d>0?'a mais':'a menos'} que o previsto</span> <span class="muted">(não conta como juros nem desconto)</span>`; return; }
     el.innerHTML = d>0 ? `<span class="pill late">Acréscimo de ${brl(d)}</span> <span class="muted">(${(d/prev*100).toFixed(2).replace('.',',')}% sobre o previsto: juros, multa ou correção)</span>`
                        : `<span class="pill ok">${brl(-d)} a menos</span> <span class="muted">(${(-d/prev*100).toFixed(2).replace('.',',')}% do previsto)</span>`; };
   document.querySelectorAll('input[name=bxNf]').forEach(r=>r.onchange=()=>{ const s=r.value==='sim'; $('#bxNfNumW').classList.toggle('hidden',!s); $('#bxNfPend').classList.toggle('hidden',r.value!=='nao'); if(s) $('#bxNfNum').focus(); });
@@ -318,9 +326,10 @@ window.baixar = id => {
       if(nfSistema) setTimeout(()=>emitirNfse(id),300);
       return;
     }
-    const parcial = v<prev && document.querySelector('input[name=bxModo]:checked')?.value==='parcial';
+    const modo=modoBx(), parcial = v<prev && modo==='parcial', ajuste = modo==='ajuste';
     const resto=Math.round((prev-v)*100)/100;
-    const upd={pago:true,data_pagamento:d,conta_id:c,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial) ? (l.valor_original??prev) : (l.valor_original??null),...nf};
+    // ajuste: o valor pago passa a ser o valor da conta, sem guardar o previsto (não entra em juros/descontos)
+    const upd={pago:true,data_pagamento:d,conta_id:c,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial && !ajuste) ? (l.valor_original??prev) : (l.valor_original??null),...nf};
     if(parcial) upd.valor_original=null;
     await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
     if(l.reembolso_de && !parcial){ const dsp=byId(S.lanc,l.reembolso_de); await q(sb.from('lancamentos').update({reembolsado:true}).eq('id',l.reembolso_de)); if(dsp) dsp.reembolsado=true; }
