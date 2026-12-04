@@ -12,13 +12,20 @@ const rotContagem = x => x.prazo_corridos ? 'dias corridos' : 'dias úteis';
 const digNum = v => (v||'').split('|')[0].replace(/\D/g,'');
 const procPorNumero = num => { const d=(num||'').replace(/\D/g,''); return d ? (S.processos.find(p=>digNum(p.numero)===d) || S.processos.find(p=>(p.numeros_vinculados||[]).some(v=>digNum(v)===d))) : null; };
 const isoBr = iso => iso ? iso.split('-').reverse().join('/') : '';
-async function criarEventoPub(pub){
+// Anotação escrita ao tratar a publicação: vai no início da descrição do evento e do andamento,
+// antes dos dados automáticos da publicação (separados por MARCA_PUB, para reabrir e editar depois).
+const MARCA_PUB = '—— Dados da publicação ——';
+const juntarNotaPub = (nota, auto) => { nota=(nota||'').trim(); if(!nota) return auto;
+  return ehRico(nota) ? nota+'<br><br><b>'+MARCA_PUB+'</b><br>'+esc(auto).replace(/\n/g,'<br>') : nota+'\n\n'+MARCA_PUB+'\n'+auto; };
+const notaDaDescPub = d => { d=String(d||''); const i=d.indexOf(MARCA_PUB); if(i<0) return '';
+  return d.slice(0,i).replace(/(<br\s*\/?>|<b>|\s)+$/gi,'').trim(); };
+async function criarEventoPub(pub, nota){
   const p=byId(S.processos,pub.processo_id), cli=p?nomeCliPuro(p.cliente_id):'';
   const ini=(pub.tipo_documento||pub.tipo_comunicacao||'Intimação');
   const titulo = 'PRAZO · '+(cli||pub.numero||'')+' · '+ini;
   const {fim, evento} = prazoPub(pub);
   const desc = `Cliente: ${cli||'processo não cadastrado'}\nProcesso: ${pub.numero||''} (${pub.tribunal||''} · ${pub.orgao||''})\nDisponibilizado no DJEN em ${isoBr(pub.data_disp)}. Prazo de ${pub.prazo_dias} ${rotContagem(pub)}${pub.prazo_corridos&&pub.prazo_urgente?' (réu preso/urgente: corre no recesso)':''}, vencendo em ${isoBr(fim)}.\nEvento lançado 1 dia útil antes do vencimento.`;
-  const row={tipo:'prazo',titulo:titulo.slice(0,200),data:evento,descricao:desc,processo_id:pub.processo_id||null,cliente_id:p?.cliente_id||null};
+  const row={tipo:'prazo',titulo:titulo.slice(0,200),data:evento,descricao:juntarNotaPub(nota ?? notaDaDescPub(byId(S.eventos,pub.evento_id)?.descricao),desc),processo_id:pub.processo_id||null,cliente_id:p?.cliente_id||null};
   if(pub.evento_id && byId(S.eventos,pub.evento_id)){ await q(sb.from('eventos').update(row).eq('id',pub.evento_id)); Object.assign(byId(S.eventos,pub.evento_id),row); return {id:pub.evento_id, fim}; }
   const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); return {id:d[0].id, fim};
 }
@@ -185,6 +192,7 @@ window.tratarPub = id => {
   <label class="chk"><input type="checkbox" id="tpSem"> Sem prazo (só ciência): trata sem lançar na agenda${ev?' e apaga o evento já lançado':''}</label>
   ${p&&pode('processos','editar')?`<label class="chk"><input type="checkbox" id="tpAnd" ${x.status==='tratada'?'':'checked'}> Registrar também como andamento do processo</label>`:''}
   <div class="card" id="tpPrev" style="margin:10px 0;font-size:13.5px;background:#f4f7fc"></div>
+  <label class="f"><span>Anotação (vai para o evento da agenda e para o andamento)</span><textarea id="tpNota" rows="3" data-rico placeholder="Ex.: pedir documentos ao cliente antes do prazo">${esc(notaDaDescPub(ev?.descricao))}</textarea></label>
   <div class="err" id="tpErr"></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="tpOk">Salvar e marcar tratada</button></div>`,{medio:true});
   const prev = () => {
@@ -199,6 +207,8 @@ window.tratarPub = id => {
   $('#tpOk').onclick = async () => {
     const sem=$('#tpSem').checked, n=Number($('#tpDias').value), cr=$('#tpModo').value==='corridos', urg=cr&&$('#tpUrg').checked;
     if(!sem && !(n>0)){ $('#tpErr').textContent='Informe o prazo em dias ou marque "Sem prazo".'; return; }
+    const nota=$('#tpNota').value.trim();
+    if(nota && sem && !$('#tpAnd')?.checked){ $('#tpErr').textContent=$('#tpAnd')?'Sem prazo não há evento na agenda: marque "Registrar também como andamento" para guardar a anotação.':'Sem prazo e sem processo cadastrado, a anotação não tem onde ser guardada.'; return; }
     $('#tpOk').disabled=true;
     try{
       if(sem){
@@ -207,12 +217,12 @@ window.tratarPub = id => {
         toast('Publicação tratada, sem prazo na agenda.');
       } else {
         Object.assign(x,{prazo_dias:n, prazo_presumido:false, prazo_corridos:cr, prazo_urgente:urg});
-        const e=await criarEventoPub(x);
+        const e=await criarEventoPub(x, nota);
         await q(sb.from('publicacoes').update({prazo_dias:n,prazo_presumido:false,prazo_corridos:cr,prazo_urgente:urg,evento_id:e.id,data_fim:e.fim,status:'tratada'}).eq('id',id));
         Object.assign(x,{evento_id:e.id,data_fim:e.fim,status:'tratada'});
         toast(`Prazo de ${n} ${cr?'dias corridos':'dias úteis'}: vence ${isoBr(e.fim)}. Evento lançado em ${isoBr(byId(S.eventos,e.id)?.data)}.`);
       }
-      if($('#tpAnd')?.checked) await andamentoDaPub(id);
+      if($('#tpAnd')?.checked) await andamentoDaPub(id, nota);
       modalSujo=false; fecharModal(); render();
     } finally { const b=$('#tpOk'); if(b) b.disabled=false; }
   };
@@ -221,8 +231,8 @@ window.ajustarPrazoPub = window.tratarPub;
 window.cadastrarDaPub = id => { const x=byId(S.publicacoes,id);
   formProcesso(null,{numero:x.numero,tribunal:x.tribunal,vara:x.orgao,sistema:x.tribunal==='TJMG'?'eproc':'PJe'});
   const obs=setInterval(async()=>{ if(!$('#modal').classList.contains('hidden')) return; clearInterval(obs); const p=procPorNumero(x.numero); if(p){ x.processo_id=p.id; await q(sb.from('publicacoes').update({processo_id:p.id}).eq('id',id)); if(x.evento_id) await criarEventoPub(x); render(); } },800); };
-window.andamentoDaPub = async id => { const x=byId(S.publicacoes,id);
-  const row={processo_id:x.processo_id,data:x.data_disp,tipo:'intimacao',descricao:(x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,900)};
+window.andamentoDaPub = async (id, nota) => { const x=byId(S.publicacoes,id);
+  const row={processo_id:x.processo_id,data:x.data_disp,tipo:'intimacao',descricao:juntarNotaPub(nota,(x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,900))};
   const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); toast('Andamento registrado no processo.'); };
 window.formOabs = () => { const L=oabsMonitoradas(), N=nomesMonitorados(), LO=oabsOutros(), NO=nomesOutros(), M=S.clientes.filter(c=>c.monitorar_djen).sort((a,b)=>a.nome.localeCompare(b.nome)), MP=S.processos.filter(p=>p.monitorar_djen);
   abrirModal(`<h3>Monitoramento de publicações (DJEN)</h3>
