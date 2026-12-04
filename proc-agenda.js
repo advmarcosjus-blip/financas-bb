@@ -97,7 +97,7 @@ window.exportarIcs = () => {
 };
 window.concluirComConfirma = (id, el) => {
   const ok=el.checked; el.checked=!ok; const e=byId(S.eventos,id);
-  confirmar(`${ok?'Marcar como concluído':'Reabrir'}: "${e?.titulo||'compromisso'}"?`, ()=>concluirEvento(id,ok), ok?'✓ Concluir':'↺ Reabrir', 'pri');
+  confirmar(ok?`Você finalizou a tarefa "${e?.titulo||'compromisso'}"?`:`Reabrir: "${e?.titulo||'compromisso'}"?`, ()=>concluirEvento(id,ok), ok?'✓ Sim, finalizei':'↺ Reabrir', 'pri');
 };
 window.concluirEvento = async (id, ok) => {
   const e=byId(S.eventos,id); const upd={concluido:ok, concluido_em: ok?new Date().toISOString():null};
@@ -162,12 +162,16 @@ window.formEvento = (id, pre={}) => {
     <div class="f s2"><span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:4px">🔔 Lembretes <a style="cursor:pointer;text-decoration:underline;font-size:12px" onclick="cfgLembretes()">configurar canais</a></span><div style="display:flex;gap:6px 14px;flex-wrap:wrap">${LEMB_OPC.map(([m,t])=>`<label class="chk" style="margin:0"><input type="checkbox" class="eLemb" value="${m}" ${(e.lembretes||[1440]).includes(m)?'checked':''}> ${t}</label>`).join('')}</div><small class="muted" style="font-size:12px">Sem hora marcada, o horário de referência é 7h do dia.</small></div>
     <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3">${esc(e.descricao||'')}</textarea></label>
   </div><div class="err" id="eErr"></div>
+  <div id="eConfirma" class="hidden" style="background:#eaf6ee;border:1px solid #9fd3b2;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b class="grow">Você finalizou esta tarefa?</b><button class="btn sm" id="eConfNao">Não</button><button class="btn sm" id="eConfSim" style="background:#1e7d4f;color:#fff;border-color:#1e7d4f">✓ Sim, finalizei</button></div>
   <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}${id?`<a class="btn" target="_blank" rel="noopener" href="${googleLink(e)}" ${id&&pode('agenda','excluir')?'':'style="margin-right:auto"'}>📅 Google Agenda</a>`:''}<button class="btn" onclick="fecharModal()">Cancelar</button>${id&&pode('agenda','editar')?`<button class="btn ${e.concluido?'':'ok-btn'}" id="eConc" style="${e.concluido?'':'background:#1e7d4f;color:#fff;border-color:#1e7d4f'}">${e.concluido?'↺ Reabrir':'✓ Concluir'}</button>`:''}<button class="btn pri" id="eOk">Salvar</button></div>`,{medio:true});
   const numProc=()=>{ const p=byId(S.processos,$('#eProc').value); const n=p?.numero||''; $('#eNumW').classList.toggle('hidden',!n); $('#eNumT').textContent=n; $('#eNumC').textContent='📋 copiar'; };
   $('#eProc').addEventListener('change',numProc); numProc();
   $('#eNum').onclick=async()=>{ const n=$('#eNumT').textContent; try{ await navigator.clipboard.writeText(n); }catch(_){ const t=document.createElement('textarea'); t.value=n; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } $('#eNumC').textContent='✓ copiado'; toast('Número copiado: '+n); };
   if(!id) $('#eCalc').onclick=()=>{ const n=Number($('#eDU').value); if(!(n>0)) return; const r=somarDiasUteis($('#eBase').value,n); $('#eData').value=r; $('#eCalcR').textContent='→ '+fdata(r); };
-  if($('#eConc')) $('#eConc').onclick=async()=>{ modalSujo=false; fecharModal(); await concluirEvento(id,!e.concluido); };
+  const concluirJa=async()=>{ modalSujo=false; fecharModal(); await concluirEvento(id,!e.concluido); };
+  // concluir pede confirmação (fica ao lado do Salvar e é fácil clicar por engano); reabrir não precisa
+  if($('#eConc')) $('#eConc').onclick=()=>{ if(e.concluido) return concluirJa(); $('#eConfirma').classList.remove('hidden'); $('#eConfSim').focus(); };
+  if($('#eConfSim')){ $('#eConfSim').onclick=concluirJa; $('#eConfNao').onclick=()=>$('#eConfirma').classList.add('hidden'); }
   $('#eOk').onclick = async () => {
     const pid=$('#eProc').value||null, pr=byId(S.processos,pid);
     const row={lembretes:[...document.querySelectorAll('.eLemb:checked')].map(i=>Number(i.value)),tipo:$('#eTipo').value,titulo:$('#eTit').value.trim(),data:$('#eData').value,hora:$('#eHora').value||null,local:$('#eLoc').value.trim()||null,descricao:$('#eDesc').value.trim()||null,processo_id:pid,cliente_id:pr?.cliente_id||e.cliente_id||null};
