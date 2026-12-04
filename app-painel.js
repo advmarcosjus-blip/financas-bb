@@ -233,6 +233,7 @@ VIEWS.lancamentos = () => {
   const foras = lancE().filter(l=>!dataValida(l.data)||(l.vencimento&&!dataValida(l.vencimento)));
   $('#view').innerHTML = painelFiltros('lanc') + `
   ${foras.length?`<div class="card no-print" style="border-color:#f3c1c1;margin-bottom:14px"><h3 class="neg">${foras.length} lançamento(s) com data fora do normal (antes de 2000)</h3>${foras.map(l=>`<div class="list-item"><span class="grow">${esc(l.descricao)}${sufParc(l)}<br><span class="muted">data ${fdata(l.data)} · vencimento ${fdata(l.vencimento)}</span></span><b>${brl(l.valor)}</b><button class="btn sm pri" onclick="formLanc('${l.id}')">Corrigir</button></div>`).join('')}</div>`:''}
+  <label class="chk no-print" style="margin:0 0 12px"><input type="checkbox" ${LF.semCartao?'checked':''} onchange="LF.semCartao=this.checked;lsSet('fbb_lanc_sem_cartao',this.checked?'1':'0');render()"> <b>Ocultar compras no cartão de crédito</b> <span class="muted">(o pagamento da fatura continua aparecendo)</span></label>
   <div class="grid g4" style="margin-bottom:14px">
     ${(()=>{ const pg=t=>L.filter(l=>l.tipo===t&&l.pago).reduce((a,l)=>a+Number(l.valor),0), real=pg('receita')-pg('despesa'), prev=sum('receita')-sum('despesa');
       return `<div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(sum('receita'))}</div><div class="sub">${brl(pg('receita'))} recebido</div></div>

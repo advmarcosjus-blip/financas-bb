@@ -321,10 +321,11 @@ window.formFav = id => {
 };
 
 /* ---------- RELATÓRIOS ---------- */
-const novoFiltro = (extra={}) => Object.assign({ preset:'mes', de:'', ate:'', regime:'vencimento', escopo:'atual', tipo:'', sit:'', cats:[], contas:[], favs:[], clis:[], procs:[], nat:'', busca:'', vmin:'', vmax:'', parc:'', nf:'', agrupar:'categoria', transf:false, ordem:'data' }, extra);
+const novoFiltro = (extra={}) => Object.assign({ preset:'mes', de:'', ate:'', regime:'vencimento', escopo:'atual', tipo:'', sit:'', cats:[], contas:[], favs:[], clis:[], procs:[], nat:'', busca:'', vmin:'', vmax:'', parc:'', nf:'', agrupar:'categoria', transf:false, ordem:'data', semCartao:false }, extra);
 const FILTRO_PADRAO = {rel:{}, lanc:{transf:true, ordem:'data_desc'}, pend:{preset:'tudo', regime:'vencimento', sit:'aberto', ordem:'data'}};
 const RF = novoFiltro();
 const LF = novoFiltro(FILTRO_PADRAO.lanc);
+LF.semCartao = lsGet('fbb_lanc_sem_cartao','0')==='1'; // caixinha "Ocultar compras no cartão" fica lembrada no aparelho
 const PDF = novoFiltro(FILTRO_PADRAO.pend);
 const FILTROS = {rel:RF, lanc:LF, pend:PDF};
 const VIEW_DO = {rel:'relatorios', lanc:'lancamentos', pend:'pendentes'};
@@ -353,6 +354,7 @@ function relDados(RF=FILTROS.rel){
   const escs = RF.escopo==='ambos' ? ['pessoal','escritorio'] : [S.escopo];
   let L = S.lanc.filter(l=>escs.includes(l.escopo) || (entreAreas(l) && escs.includes(escConta(l.conta_destino_id))));
   if(!RF.transf) L=L.filter(l=>l.tipo!=='transferencia');
+  if(RF.semCartao) L=L.filter(l=>!ehCompraCartao(l));
   L = L.filter(l=>{ const d=ref(l); return d && d>=de && d<=ate; });
   if(RF.tipo) L=L.filter(l=>l.tipo===RF.tipo);
   if(RF.sit==='pago') L=L.filter(l=>l.pago);
@@ -601,7 +603,7 @@ function relTabela(L,ref,ambos){
     <td>${esc(nomeFav(l.favorecido_id))}</td><td>${l.tipo==='transferencia'?'<span class="muted">Transferência</span>':esc(nomeCat(l.categoria_id))}</td><td>${esc(nomeContaA(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeContaA(l.conta_destino_id)):''}</td>
     <td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transf.':st.t}</span></td><td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td></tr>`; }).join('')}</tbody></table>`;
 }
-window.relLimpar=(ctx='rel')=>{ const ag=FILTROS[ctx].agrupar; Object.assign(FILTROS[ctx],novoFiltro(FILTRO_PADRAO[ctx]),{agrupar:ag}); render(); };
+window.relLimpar=(ctx='rel')=>{ const ag=FILTROS[ctx].agrupar; Object.assign(FILTROS[ctx],novoFiltro(FILTRO_PADRAO[ctx]),{agrupar:ag, semCartao:FILTROS[ctx].semCartao}); render(); };
 window.exportarRelatorio = (ctx='rel') => {
   const RF=FILTROS[ctx]; const {L,ref,de,ate} = relDados(RF);
   const wb=XLSX.utils.book_new();
