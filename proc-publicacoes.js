@@ -19,15 +19,22 @@ const juntarNotaPub = (nota, auto) => { nota=(nota||'').trim(); if(!nota) return
   return ehRico(nota) ? nota+'<br><br><b>'+MARCA_PUB+'</b><br>'+esc(auto).replace(/\n/g,'<br>') : nota+'\n\n'+MARCA_PUB+'\n'+auto; };
 const notaDaDescPub = d => { d=String(d||''); const i=d.indexOf(MARCA_PUB); if(i<0) return '';
   return d.slice(0,i).replace(/(<br\s*\/?>|<b>|\s)+$/gi,'').trim(); };
-// Sistema do tribunal da publicação (o do processo cadastrado; sem processo, deduz pelo tribunal)
-const sisPub = x => { const p=byId(S.processos,x.processo_id); const s=p?.sistema || (/^TRT/i.test(x.tribunal||'')?'PJe-JT':x.tribunal==='TJMG'?'eproc':'PJe'); return LINK_SISTEMA[s]?s:null; };
+// Sistema(s) do tribunal da publicação: primeiro pelo link do documento (mostra onde o processo corre de fato),
+// depois pelo cadastro do processo; sem nenhum dos dois, no TJMG oferece PJe e eproc (há processos nos dois).
+// só o endereço do próprio tribunal conta (um link do portal de comunicações, comum a todos, não diz o sistema)
+const sisLinkPub = l => { let h=''; try{ h=new URL(l).hostname.toLowerCase(); }catch(_){ return null; }
+  return /(^|\.)seeu\./.test(h) ? 'SEEU' : /(^|\.)eproc/.test(h) ? 'eproc' : /^pje[\w-]*\.trt\d+\.jus\.br$/.test(h) ? 'PJe-JT' : /^pje[\w-]*\.tj[a-z]{2}\.jus\.br$/.test(h) ? 'PJe' : null; };
+const sisPubs = x => { const p=byId(S.processos,x.processo_id); const t=x.tribunal||'';
+  const s = sisLinkPub(x.link) || p?.sistema || (/^TRT/i.test(t) ? 'PJe-JT' : null);
+  return (s ? [s] : t==='TJMG' ? ['PJe','eproc'] : ['PJe']).filter(k=>LINK_SISTEMA[k]); };
+const sisPub = x => sisPubs(x)[0] || null;
 // Copia o número e abre o sistema do tribunal numa aba própria (reaproveitada nos cliques seguintes),
 // para conferir o prazo lá, principalmente nos processos sigilosos.
-window.abrirSistemaPub = id => { const x=byId(S.publicacoes,id), s=sisPub(x); if(!s) return;
+window.abrirSistemaPub = (id, s) => { const x=byId(S.publicacoes,id); s=s||sisPub(x); if(!LINK_SISTEMA[s]) return;
   if(x.numero){ const t=document.createElement('textarea'); t.value=x.numero; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); }catch(_){} t.remove(); }
   window.open(LINK_SISTEMA[s], 'tribunal_'+s);
   toast(x.numero ? `Número ${x.numero} copiado: cole na consulta do ${s}.` : 'Abrindo o '+s+'.'); };
-const btSisPub = (x, cls='btn sm') => { const s=sisPub(x); return s ? `<button type="button" class="${cls}" onclick="abrirSistemaPub('${x.id}')" title="Copia o número do processo e abre o ${s}">↗ Acessar ${s}</button>` : ''; };
+const btSisPub = (x, cls='btn sm') => sisPubs(x).map(s=>`<button type="button" class="${cls}" onclick="abrirSistemaPub('${x.id}','${s}')" title="Copia o número do processo e abre o ${s}">↗ Acessar ${s}</button>`).join(' ');
 async function criarEventoPub(pub, nota){
   const p=byId(S.processos,pub.processo_id), cli=p?nomeCliPuro(p.cliente_id):'';
   const ini=(pub.tipo_documento||pub.tipo_comunicacao||'Intimação');
