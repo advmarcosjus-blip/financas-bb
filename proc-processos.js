@@ -58,7 +58,7 @@ VIEWS.p_processos = () => {
     if(PF.semAnd) P=P.filter(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return diasEntre(ref,h)>=Number(PF.semAnd); });
     if(PF.prazo){ const ev=pid=>S.eventos.filter(e=>!e.concluido&&e.processo_id===pid);
       P=P.filter(p=> PF.prazo==='pend'?ev(p.id).length : PF.prazo==='atras'?ev(p.id).some(e=>e.data<h) : !ev(p.id).length); }
-    if(b) P=P.filter(p=>buscaOk((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+(p.obs||''),b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
+    if(b) P=P.filter(p=>buscaOk((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+textoPuro(p.obs),b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
     const dt=p=>p.distribuicao||p.created_at.slice(0,10), ua=p=>ultimoAnd(p.id)?.data||'';
     P.sort(PF.ordem==='dist'?(a,b)=>dt(a).localeCompare(dt(b)):PF.ordem==='and'?(a,b)=>ua(b).localeCompare(ua(a)):PF.ordem==='cliente'?(a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)):PF.ordem==='numero'?(a,b)=>(a.numero||'~').localeCompare(b.numero||'~'):(a,b)=>dt(b).localeCompare(dt(a)));
     $('#pfN').textContent=P.length+' processo(s)'; PROC_FILTRADOS=P;
@@ -140,14 +140,14 @@ VIEWS.p_processo = () => {
       ${campo('Tribunal', esc(p.tribunal||''))}${campo('Comarca', esc(p.comarca||''))}${campo('Juízo / vara', esc(p.vara||''))}
       ${campo('Distribuição', fdata(p.distribuicao))}${campo('Valor da causa', p.valor_causa?brl(p.valor_causa):'')}
       ${campo('Segredo de justiça', p.segredo?'Sim':'')}${campo('Monitorar publicações', p.monitorar_djen?'Sim, busca diária no DJEN pelo número':'')}${campo('Etiquetas', (p.etiquetas||[]).map(pillEtq).join(' '))}${campo('Números vinculados', (p.numeros_vinculados||[]).map(v=>{ const [n,t]=v.split('|').map(s=>s.trim()); return `<b class="num-copiar" onclick="copiar('${esc(n)}')">${esc(n)} <span class="muted" style="font-size:11px">⧉</span></b>${t?' <span class="muted">'+esc(t)+'</span>':''}`; }).join('<br>'))}
-      ${campo('Observações', esc(p.obs||p.descricao||'').replace(/\n/g,'<br>'))}</div>
+      ${campo('Observações', (p.obs||p.descricao)?'<div class="rico-txt">'+htmlRico(p.obs||p.descricao)+'</div>':'')}</div>
     ${PR||AP.length||pode('processos','editar')?`<div class="card" style="margin-top:14px"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0">Apensamento</h3>${pode('processos','editar')&&!PR?`<button class="btn sm" onclick="apensarEm('${p.id}')">+ Apensar processo</button>`:''}</div>
       ${PR?`<div class="list-item"><span class="muted" style="width:150px">Apensado ao processo</span><span class="grow">${linkProc(PR)}${p.apenso_motivo?'<br><span class="muted">Motivo: '+esc(p.apenso_motivo)+'</span>':''}${p.apenso_data?'<br><span class="muted">Desde '+fdata(p.apenso_data)+'</span>':''}</span>${pode('processos','editar')?`<button class="btn sm" onclick="desapensar('${p.id}')">Desapensar</button>`:''}</div>`:''}
       ${AP.map(x=>`<div class="list-item"><span class="muted" style="width:150px">Apenso</span><span class="grow">${linkProc(x)}${x.apenso_motivo?'<br><span class="muted">Motivo: '+esc(x.apenso_motivo)+'</span>':''}${x.apenso_data?'<br><span class="muted">Desde '+fdata(x.apenso_data)+'</span>':''}</span>${pode('processos','editar')?`<button class="btn sm" onclick="desapensar('${x.id}')">Desapensar</button>`:''}</div>`).join('')}
       ${!PR&&!AP.length?'<div class="muted" style="font-size:13px">Nenhum processo apensado. Use "+ Apensar processo" ou, no cadastro do apenso, escolha "Apensado ao processo".</div>':''}</div>`:''}`;
   if(S.procAba==='andamentos') corpo = `<div class="card">
       <div class="row" style="margin-bottom:8px"><span class="grow muted">Linha do tempo do processo. Registre aqui decisões, intimações, petições e anotações.</span>${AP.length?`<label class="chk" style="margin:0 10px 0 0"><input type="checkbox" ${S.andIncApensos?'checked':''} onchange="S.andIncApensos=this.checked;VIEWS.p_processo()"> Incluir apensos (${AP.length})</label>`:''}${pode('processos','editar')?`<button class="btn sm pri" onclick="formAndamento('${p.id}')">+ Andamento</button>`:''}</div>
-      ${A.map(a=>`<div class="list-item" style="align-items:flex-start"><span style="width:90px" class="muted">${fdata(a.data)}</span><span class="grow"><span class="pill neu">${TIPOS_AND[a.tipo]||a.tipo}</span>${comAp&&a.processo_id!==p.id?` <span class="pill neu" style="background:#eef2fa">apenso ${esc(byId(S.processos,a.processo_id)?.numero||'')}</span>`:''}<br>${esc(a.descricao).replace(/\n/g,'<br>')}</span>${pode('processos','editar')?`<button class="btn sm" onclick="formAndamento('${a.processo_id}','${a.id}')">Editar</button>`:''}</div>`).join('')||'<div class="empty">Nenhum andamento registrado.</div>'}</div>`;
+      ${A.map(a=>`<div class="list-item" style="align-items:flex-start"><span style="width:90px" class="muted">${fdata(a.data)}</span><span class="grow"><span class="pill neu">${TIPOS_AND[a.tipo]||a.tipo}</span>${comAp&&a.processo_id!==p.id?` <span class="pill neu" style="background:#eef2fa">apenso ${esc(byId(S.processos,a.processo_id)?.numero||'')}</span>`:''}<br><div class="rico-txt">${htmlRico(a.descricao)}</div></span>${pode('processos','editar')?`<button class="btn sm" onclick="formAndamento('${a.processo_id}','${a.id}')">Editar</button>`:''}</div>`).join('')||'<div class="empty">Nenhum andamento registrado.</div>'}</div>`;
   if(S.procAba==='agenda') corpo = `<div class="card"><div class="row" style="margin-bottom:8px"><span class="grow"></span>${pode('agenda','editar')?`<button class="btn sm pri" onclick="formEvento(null,{processo_id:'${p.id}'})">+ Prazo / compromisso</button>`:''}</div>${E.map(itemEvento).join('')||'<div class="empty">Nada na agenda deste processo.</div>'}</div>`;
   if(S.procAba==='financeiro') corpo = `<div class="card"><div class="grid g3" style="margin-bottom:12px">
       <div class="kpi"><div class="lbl">Honorários recebidos</div><div class="val pos">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</div></div>
@@ -193,7 +193,7 @@ window.formProcesso = (id, pre={}) => {
     <label class="f xApX"><span>Motivo do apensamento</span><input id="xApMot" list="dlMotAp" value="${esc(p.apenso_motivo||'')}"><datalist id="dlMotAp">${MOTIVOS_APENSO.map(m=>`<option value="${m}">`).join('')}</datalist></label>
     <label class="f xApX"><span>Data do apensamento</span><input id="xApData" type="date" value="${p.apenso_data||''}"></label>
     <label class="chk s2 xApAndL hidden"><input type="checkbox" id="xApAnd" checked> Registrar o apensamento (ou desapensamento) como andamento nos dois processos</label>`; })()}
-    <label class="f s2"><span>Observações</span><textarea id="xObs" rows="2">${esc(p.obs||'')}</textarea></label>
+    <label class="f s2"><span>Observações</span><textarea id="xObs" rows="2" data-rico>${esc(p.obs||'')}</textarea></label>
     <label class="chk s2"><input type="checkbox" id="xSeg" ${p.segredo?'checked':''}> Tramita em segredo de justiça</label>
     <label class="chk s2" title="Busca todo dia no DJEN publicações deste número, mesmo antes de você estar habilitado (ex.: aguardando citação)"><input type="checkbox" id="xMon" ${p.monitorar_djen?'checked':''}> Monitorar publicações deste processo</label>
   </div><div class="err" id="xErr"></div>
@@ -250,7 +250,7 @@ window.formAndamento = (pid, id) => {
   abrirModal(`<h3>${id?'Editar':'Novo'} andamento</h3>
   <div class="fgrid"><label class="f"><span>Data</span><input id="aData" type="date" value="${a.data}"></label>
   <label class="f"><span>Tipo</span><select id="aTipo">${Object.entries(TIPOS_AND).map(([k,v])=>`<option value="${k}" ${a.tipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
-  <label class="f s2"><span>Descrição</span><textarea id="aDesc" rows="5">${esc(a.descricao)}</textarea></label></div>
+  <label class="f s2"><span>Descrição</span><textarea id="aDesc" rows="5" data-rico>${esc(a.descricao)}</textarea></label></div>
   ${!id?`<label class="chk"><input type="checkbox" id="aPrazo"> Criar prazo na agenda a partir deste andamento</label>`:''}
   <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="aDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="aOk">Salvar</button></div>`);
   $('#aOk').onclick = async () => {

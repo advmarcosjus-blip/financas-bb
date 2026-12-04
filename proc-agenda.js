@@ -10,7 +10,7 @@ function agEventos(){
   let E=S.eventos.slice(); if(AG.tipo) E=E.filter(e=>e.tipo===AG.tipo);
   if(!AG.concluidos) E=E.filter(e=>!e.concluido);
   if(AG.proc) E=E.filter(e=>e.processo_id===AG.proc || e.cliente_id===AG.proc);
-  if(AG.busca){ const b=AG.busca.toLowerCase(); E=E.filter(e=>{ const p=byId(S.processos,e.processo_id); return (e.titulo+' '+(e.descricao||'')+' '+(e.local||'')+' '+(p?.numero||'')+' '+nomeCli(e.cliente_id||p?.cliente_id)).toLowerCase().includes(b); }); }
+  if(AG.busca){ const b=AG.busca.toLowerCase(); E=E.filter(e=>{ const p=byId(S.processos,e.processo_id); return (e.titulo+' '+textoPuro(e.descricao)+' '+(e.local||'')+' '+(p?.numero||'')+' '+nomeCli(e.cliente_id||p?.cliente_id)).toLowerCase().includes(b); }); }
   return E.sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
 }
 const chipEv = e => { const c=COR_EV[e.tipo]||'#5f6670', atras=!e.concluido&&e.data<hoje();
@@ -76,7 +76,7 @@ function googleLink(e){
   const p=byId(S.processos,e.processo_id), d=e.data.replace(/-/g,'');
   let dates; if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number); const fim=new Date(2000,0,1,hh+1,mm); dates=`${d}T${e.hora.slice(0,5).replace(':','')}00/${d}T${String(fim.getHours()).padStart(2,'0')}${String(fim.getMinutes()).padStart(2,'0')}00`; }
   else { dates=`${d}/${addDias(e.data,1).replace(/-/g,'')}`; }
-  const det=[TIPOS_EV[e.tipo], p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', e.descricao||''].filter(Boolean).join('\n');
+  const det=[TIPOS_EV[e.tipo], p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', textoPuro(e.descricao)].filter(Boolean).join('\n');
   return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(e.titulo)+'&dates='+dates+'&ctz=America/Sao_Paulo&details='+encodeURIComponent(det)+(e.local?'&location='+encodeURIComponent(e.local):'');
 }
 window.exportarIcs = () => {
@@ -88,7 +88,7 @@ window.exportarIcs = () => {
     linhas.push('BEGIN:VEVENT','UID:'+e.id+'@financas-bb','DTSTAMP:'+stamp);
     if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number), fim=new Date(2000,0,1,hh+1,mm); linhas.push('DTSTART;TZID=America/Sao_Paulo:'+d+'T'+e.hora.slice(0,5).replace(':','')+'00','DTEND;TZID=America/Sao_Paulo:'+d+'T'+String(fim.getHours()).padStart(2,'0')+String(fim.getMinutes()).padStart(2,'0')+'00'); }
     else linhas.push('DTSTART;VALUE=DATE:'+d,'DTEND;VALUE=DATE:'+addDias(e.data,1).replace(/-/g,''));
-    linhas.push('SUMMARY:'+escI((TIPOS_EV[e.tipo]?TIPOS_EV[e.tipo]+': ':'')+e.titulo), 'DESCRIPTION:'+escI([p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', e.descricao].filter(Boolean).join('\n')));
+    linhas.push('SUMMARY:'+escI((TIPOS_EV[e.tipo]?TIPOS_EV[e.tipo]+': ':'')+e.titulo), 'DESCRIPTION:'+escI([p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', textoPuro(e.descricao)].filter(Boolean).join('\n')));
     if(e.local) linhas.push('LOCATION:'+escI(e.local));
     linhas.push('END:VEVENT'); });
   linhas.push('END:VCALENDAR');
@@ -160,7 +160,7 @@ window.formEvento = (id, pre={}) => {
     ${!id?`<div class="s2 muted" style="margin:-4px 0 10px;font-size:12.5px">Calcular prazo: <input id="eDU" type="number" min="1" style="width:60px;padding:4px 6px;border:1px solid var(--line);border-radius:6px"> dias úteis a partir de <input id="eBase" type="date" value="${hoje()}" style="padding:4px 6px;border:1px solid var(--line);border-radius:6px"> <button class="btn sm" type="button" id="eCalc">Calcular</button> <span id="eCalcR"></span><br>Conta só sábados e domingos; confira feriados e suspensões do tribunal.</div>`:''}
     <label class="f s2"><span>Local / link</span><input id="eLoc" value="${esc(e.local||'')}"></label>
     <div class="f s2"><span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:4px">🔔 Lembretes <a style="cursor:pointer;text-decoration:underline;font-size:12px" onclick="cfgLembretes()">configurar canais</a></span><div style="display:flex;gap:6px 14px;flex-wrap:wrap">${LEMB_OPC.map(([m,t])=>`<label class="chk" style="margin:0"><input type="checkbox" class="eLemb" value="${m}" ${(e.lembretes||[1440]).includes(m)?'checked':''}> ${t}</label>`).join('')}</div><small class="muted" style="font-size:12px">Sem hora marcada, o horário de referência é 7h do dia.</small></div>
-    <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3">${esc(e.descricao||'')}</textarea></label>
+    <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3" data-rico>${esc(e.descricao||'')}</textarea></label>
   </div><div class="err" id="eErr"></div>
   <div id="eConfirma" class="hidden" style="background:#eaf6ee;border:1px solid #9fd3b2;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b class="grow">Você finalizou esta tarefa?</b><button class="btn sm" id="eConfNao">Não</button><button class="btn sm" id="eConfSim" style="background:#1e7d4f;color:#fff;border-color:#1e7d4f">✓ Sim, finalizei</button></div>
   <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}${id?`<a class="btn" target="_blank" rel="noopener" href="${googleLink(e)}" ${id&&pode('agenda','excluir')?'':'style="margin-right:auto"'}>📅 Google Agenda</a>`:''}<button class="btn" onclick="fecharModal()">Cancelar</button>${id&&pode('agenda','editar')?`<button class="btn ${e.concluido?'':'ok-btn'}" id="eConc" style="${e.concluido?'':'background:#1e7d4f;color:#fff;border-color:#1e7d4f'}">${e.concluido?'↺ Reabrir':'✓ Concluir'}</button>`:''}<button class="btn pri" id="eOk">Salvar</button></div>`,{medio:true});

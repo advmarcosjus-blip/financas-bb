@@ -415,3 +415,71 @@ const OUTROS = '#9aa1ab';
 const VIEWS = {};
 
 /* ---------- PAINEL ---------- */
+
+/* ---------- TEXTO COM FORMATAÇÃO (negrito, tamanho, cor...) ----------
+   Caixas <textarea data-rico> viram um editor com barra de formatação. O texto formatado é guardado como
+   HTML limpo; texto sem formatação continua guardado como texto simples, como sempre foi.
+   htmlRico(v): HTML seguro para exibir. textoPuro(v): só o texto, para busca, planilhas e agendas externas. */
+const RICO_TAGS = new Set(['B','STRONG','I','EM','U','S','STRIKE','BR','DIV','P','UL','OL','LI','SPAN','FONT']);
+const RICO_ESTILOS = ['font-size','color','background-color','font-weight','font-style','text-decoration','text-decoration-line'];
+const ehRico = v => /<(b|strong|i|em|u|s|strike|br|div|p|ul|ol|li|span|font)\b[^>]*>/i.test(String(v ?? ''));
+function limparRico(html){
+  const tpl = document.createElement('template'); tpl.innerHTML = String(html ?? '');
+  const limpa = no => {
+    [...no.childNodes].forEach(n => {
+      if(n.nodeType === 3) return;
+      if(n.nodeType !== 1 || ['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','TEMPLATE'].includes(n.tagName)){ n.remove(); return; }
+      limpa(n);
+      if(!RICO_TAGS.has(n.tagName)){ n.replaceWith(...n.childNodes); return; }
+      const est = n.getAttribute('style') || '', cor = n.getAttribute('color'), tam = n.getAttribute('size');
+      [...n.attributes].forEach(a => n.removeAttribute(a.name));
+      const ok = est.split(';').map(s => s.trim()).filter(s => { const [k, ...r] = s.split(':'); const v = r.join(':').trim().toLowerCase();
+        return RICO_ESTILOS.includes((k||'').trim().toLowerCase()) && /^[#a-z0-9(),.%\s-]+$/.test(v) && !/url|expression/.test(v); });
+      if(ok.length) n.setAttribute('style', ok.join(';'));
+      if(n.tagName === 'FONT'){ if(cor && /^(#[0-9a-f]{3,6}|[a-z]+|rgb\([\d,\s]+\))$/i.test(cor)) n.setAttribute('color', cor); if(/^[1-7]$/.test(tam||'')) n.setAttribute('size', tam); }
+    });
+  };
+  limpa(tpl.content);
+  return tpl.innerHTML;
+}
+function textoPuro(v){
+  const s = String(v ?? ''); if(!ehRico(s)) return s;
+  const d = document.createElement('div'); d.innerHTML = limparRico(s);
+  d.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+  d.querySelectorAll('li').forEach(li => li.prepend('• '));
+  d.querySelectorAll('div,p,li').forEach(b => b.append('\n'));
+  return d.textContent.replace(/\n{3,}/g, '\n\n').trim();
+}
+const htmlRico = v => ehRico(v) ? limparRico(v) : esc(v).replace(/\n/g, '<br>');
+// valor a guardar: sem formatação de verdade, volta a ser texto simples (planilhas e agendas externas ficam limpas)
+function valorRico(ed){
+  const h = limparRico(ed.innerHTML);
+  return /<(b|strong|i|em|u|s|strike|ul|ol|font|span)\b/i.test(h) ? h.trim() : textoPuro(h);
+}
+function ativarRico(ta){
+  if(ta.dataset.ricoOk) return; ta.dataset.ricoOk = '1';
+  let caixa = ta.closest('label');
+  if(caixa){ const d = document.createElement('div'); d.className = caixa.className + ' rico-campo'; d.append(...caixa.childNodes); caixa.replaceWith(d); caixa = d; }
+  const bt = (cmd, rot, tit, arg) => `<button type="button" data-cmd="${cmd}"${arg?` data-arg="${arg}"`:''} title="${tit}">${rot}</button>`;
+  const barra = document.createElement('div'); barra.className = 'rico-barra';
+  barra.innerHTML = bt('bold','<b>N</b>','Negrito (Ctrl+B)') + bt('italic','<i>I</i>','Itálico (Ctrl+I)') + bt('underline','<u>S</u>','Sublinhado (Ctrl+U)') + bt('strikeThrough','<s>T</s>','Tachado')
+    + `<select data-cmd="fontSize" title="Tamanho da letra"><option value="">Tamanho</option><option value="2">Pequeno</option><option value="3">Normal</option><option value="5">Grande</option><option value="6">Muito grande</option></select>`
+    + bt('foreColor','<span style="color:#c62828">A</span>','Letra vermelha','#c62828') + bt('foreColor','<span style="color:#1565c0">A</span>','Letra azul','#1565c0') + bt('foreColor','<span style="color:#2e7d32">A</span>','Letra verde','#2e7d32') + bt('foreColor','A','Letra preta','#191919')
+    + bt('hiliteColor','<span style="background:#fff176;padding:0 3px">ab</span>','Marca-texto amarelo','#fff176')
+    + bt('insertUnorderedList','•','Lista com marcadores') + bt('insertOrderedList','1.','Lista numerada') + bt('removeFormat','⌫','Tirar formatação');
+  const ed = document.createElement('div'); ed.className = 'rico-editor'; ed.contentEditable = 'true';
+  ed.style.minHeight = (Number(ta.getAttribute('rows')) || 3) * 1.6 + 1 + 'em';
+  ed.innerHTML = htmlRico(ta.value);
+  if(ta.placeholder) ed.dataset.ph = ta.placeholder;
+  ta.style.display = 'none'; ta.after(barra, ed);
+  const sync = () => { ta.value = valorRico(ed); ed.classList.toggle('vazio', !ed.textContent.trim() && !ed.querySelector('li')); };
+  const exec = (cmd, arg) => { ed.focus(); document.execCommand('styleWithCSS', false, cmd === 'hiliteColor'); document.execCommand(cmd, false, arg ?? null); sync(); ta.dispatchEvent(new Event('input', {bubbles:true})); };
+  barra.addEventListener('mousedown', e => { if(e.target.closest('button')) e.preventDefault(); }); // mantém o texto selecionado
+  barra.addEventListener('click', e => { const b = e.target.closest('button'); if(b) exec(b.dataset.cmd, b.dataset.arg); });
+  barra.querySelector('select').addEventListener('change', e => { const v = e.target.value; e.target.value = ''; if(v) exec('fontSize', v); });
+  ed.addEventListener('input', sync);
+  ed.addEventListener('paste', e => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData('text/plain'); document.execCommand('insertText', false, t); });
+  sync();
+}
+new MutationObserver(() => document.querySelectorAll('#modalBox textarea[data-rico]:not([data-rico-ok])').forEach(ativarRico))
+  .observe(document.getElementById('modalBox'), {childList:true, subtree:true});

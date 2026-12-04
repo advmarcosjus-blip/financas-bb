@@ -45,7 +45,7 @@ function notasFiltradas(){
     if(NF.nat && (NF.nat==='∅' ? !!l.natureza_honorario : l.natureza_honorario!==NF.nat)) return false;
     if(NF.vmin!=='' && Number(l.valor) < Number(NF.vmin)) return false;
     if(NF.vmax!=='' && Number(l.valor) > Number(NF.vmax)) return false;
-    if(b && !(String(x.numero)+' '+nomeCli(l.cliente_id)+' '+(l.descricao||'')+' '+(l.obs||'')+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)) return false;
+    if(b && !(String(x.numero)+' '+nomeCli(l.cliente_id)+' '+(l.descricao||'')+' '+textoPuro(l.obs)+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)) return false;
     return true;
   });
 }

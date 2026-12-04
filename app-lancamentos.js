@@ -34,7 +34,7 @@ window.formLanc = (id, pre={}) => {
     <label class="chk s2 hidden" id="wSemFim"><input type="checkbox" id="lSemFim" checked> Sem prazo definido (repete todo mês até eu encerrar)</label>
     <label class="f s2 hidden" id="wModo"><span>O valor digitado acima é</span><select id="lModo"><option value="parcela">O valor de cada parcela</option><option value="total">O valor total (será dividido)</option></select></label>
     <div class="s2 muted hidden" id="lResumo" style="margin:-4px 0 10px;font-size:13px"></div>`:''}
-    <label class="f s2 s4"><span>Observações</span><textarea id="lObs" rows="2">${esc(l.obs&&!l.obs.startsWith('fatura:')?l.obs:'')}</textarea></label>
+    <label class="f s2 s4"><span>Observações</span><textarea id="lObs" rows="2" data-rico>${esc(l.obs&&!l.obs.startsWith('fatura:')?l.obs:'')}</textarea></label>
   </div>
   ${ed&&ed.previsto&&!ed.pago?`<label class="chk"><input type="checkbox" id="lPrev" checked> Previsto: cobrança ainda não ocorreu no cartão (não ocupa o limite). Desmarque para confirmar.</label>`:''}
   ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<label class="chk"><input type="checkbox" id="lTornaFixo"> Tornar fixo mensal sem prazo a partir daqui (repete todo mês até eu encerrar)</label>`:''}

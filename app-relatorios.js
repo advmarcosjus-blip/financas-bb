@@ -12,7 +12,7 @@ function comprasCartao(cartoes){
   if(CRF.parc==='sim') L=L.filter(l=>l.total_parcelas>1); else if(CRF.parc==='nao') L=L.filter(l=>!(l.total_parcelas>1));
   if(CRF.tipo==='compras') L=L.filter(l=>l.tipo==='despesa'); else if(CRF.tipo==='estornos') L=L.filter(l=>l.tipo==='receita');
   if(CRF.vmin!=='') L=L.filter(l=>Number(l.valor)>=Number(CRF.vmin)); if(CRF.vmax!=='') L=L.filter(l=>Number(l.valor)<=Number(CRF.vmax));
-  if(CRF.busca){ const b=CRF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+nomeFav(l.favorecido_id)+' '+(l.obs||'')).toLowerCase().includes(b)); }
+  if(CRF.busca){ const b=CRF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+nomeFav(l.favorecido_id)+' '+textoPuro(l.obs)).toLowerCase().includes(b)); }
   return L.sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data));
 }
 const valCart = l => (l.tipo==='receita'?-1:1)*Number(l.valor);
@@ -272,7 +272,7 @@ window.formCliente = id => {
   <label class="f"><span>Telefone</span><input id="cTel" value="${esc(c.telefone||'')}"></label>
   <label class="f s2"><span>E-mail</span><input id="cEmail" value="${esc(c.email||'')}"></label>
   <label class="f s2"><span>Processos (um por linha: número · descrição)</span><textarea id="cProc" rows="3">${P.map(p=>(p.numero||'')+(p.descricao?' · '+p.descricao:'')).join('\n')}</textarea></label>
-  <label class="f s2"><span>Observações</span><textarea id="cObs" rows="2">${esc(c.obs||'')}</textarea></label></div>
+  <label class="f s2"><span>Observações</span><textarea id="cObs" rows="2" data-rico>${esc(c.obs||'')}</textarea></label></div>
   <div class="modal-actions">${id?'<button class="btn danger" id="cDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="cOk">Salvar</button></div>`);
   $('#cOk').onclick = async()=>{
     const row={nome:$('#cNome').value.trim(),documento:$('#cDoc').value.trim(),telefone:$('#cTel').value.trim(),email:$('#cEmail').value.trim(),obs:$('#cObs').value.trim()};
@@ -312,7 +312,7 @@ window.formFav = id => {
   <label class="f"><span>CPF / CNPJ</span><input id="fvDoc" value="${esc(f.documento||'')}"></label>
   <label class="f"><span>Telefone</span><input id="fvTel" value="${esc(f.telefone||'')}"></label>
   <label class="f s2"><span>Chave Pix / dados bancários</span><input id="fvPix" value="${esc(f.chave_pix||'')}"></label>
-  <label class="f s2"><span>Observações</span><textarea id="fvObs" rows="2">${esc(f.obs||'')}</textarea></label></div>
+  <label class="f s2"><span>Observações</span><textarea id="fvObs" rows="2" data-rico>${esc(f.obs||'')}</textarea></label></div>
   <div class="modal-actions">${id?'<button class="btn danger" id="fvDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="fvOk">Salvar</button></div>`);
   $('#fvOk').onclick=async()=>{ const row={escopo:S.escopo,nome:$('#fvNome').value.trim(),documento:$('#fvDoc').value.trim()||null,telefone:$('#fvTel').value.trim()||null,chave_pix:$('#fvPix').value.trim()||null,obs:$('#fvObs').value.trim()||null};
     if(!row.nome){toast('Informe o nome.');return;}
@@ -370,7 +370,7 @@ function relDados(RF=FILTROS.rel){
   if(RF.vmax!=='') L=L.filter(l=>Number(l.valor)<=Number(RF.vmax));
   if(RF.parc==='sim') L=L.filter(l=>l.total_parcelas>1); else if(RF.parc==='nao') L=L.filter(l=>!(l.total_parcelas>1));
   if(RF.nf==='pend') L=L.filter(nfPendente);
-  if(RF.busca){ const b=RF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+(l.obs||'')+' '+nomeFav(l.favorecido_id)+' '+nomeCli(l.cliente_id)+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)); }
+  if(RF.busca){ const b=RF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+textoPuro(l.obs)+' '+nomeFav(l.favorecido_id)+' '+nomeCli(l.cliente_id)+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)); }
   const o = RF.ordem;
   L.sort((a,b)=> o==='valor' ? Number(b.valor)-Number(a.valor) : o==='desc' ? a.descricao.localeCompare(b.descricao) : o==='data_desc' ? (ref(b)||'').localeCompare(ref(a)||'') : (ref(a)||'').localeCompare(ref(b)||''));
   return {L, ref, de, ate, escs};
