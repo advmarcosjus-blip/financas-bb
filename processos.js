@@ -46,8 +46,8 @@ const AG = {tipo:'', concluidos:false};
 window.carregarProc = async () => {
   const vazio = Promise.resolve([]);
   const [a,e,m,c,mb] = await Promise.all([
-    pode('processos','ver') ? q(sb.from('andamentos').select('*').order('data',{ascending:false})) : vazio,
-    pode('agenda','ver') ? q(sb.from('eventos').select('*').order('data')) : vazio,
+    pode('processos','ver') ? carregarTodos('andamentos','data',false) : vazio,
+    pode('agenda','ver') ? carregarTodos('eventos','data') : vazio,
     (pode('documentos','gerar')||pode('modelos','gerenciar')) ? q(sb.from('modelos').select('*').order('ordem').order('nome')) : vazio,
     pode('contratos','ver') ? q(sb.from('contratos').select('*').order('created_at',{ascending:false})) : vazio,
     ehDono() ? q(sb.from('membros').select('*').order('nome')) : vazio,
