@@ -30,7 +30,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f ${l.nf_emitida?'':'hidden'}" id="wNfNum"><span>Nº da nota fiscal</span><input id="lNfNum" value="${esc(l.nf_numero||'')}" placeholder="Ex.: 000123"></label>
     <div class="s2 hidden" id="wNfSis" style="margin:-4px 0 10px;padding:8px 12px;border-radius:7px;background:#f4f7fc;font-size:13px"></div>`:''}
     ${!ed?`<label class="f" id="wRep"><span>Repetição</span><select id="lRep"><option value="">Lançamento único</option><option value="parc">Parcelado</option><option value="fixo">Fixo mensal</option></select></label>
-    <label class="f hidden" id="wN"><span id="lNLbl">Nº de parcelas</span><input id="lN" type="number" min="2" max="120" value="2"></label>
+    <label class="f hidden" id="wN"><span id="lNLbl">Nº de parcelas</span><input id="lN" type="number" min="2" max="600" value="2"></label>
     <label class="chk s2 hidden" id="wSemFim"><input type="checkbox" id="lSemFim" checked> Sem prazo definido (repete todo mês até eu encerrar)</label>
     <label class="f s2 hidden" id="wModo"><span>O valor digitado acima é</span><select id="lModo"><option value="parcela">O valor de cada parcela</option><option value="total">O valor total (será dividido)</option></select></label>
     <div class="s2 muted hidden" id="lResumo" style="margin:-4px 0 10px;font-size:13px"></div>`:''}
@@ -38,7 +38,7 @@ window.formLanc = (id, pre={}) => {
   </div>
   ${ed&&ed.previsto&&!ed.pago?`<label class="chk"><input type="checkbox" id="lPrev" checked> Previsto: cobrança ainda não ocorreu no cartão (não ocupa o limite). Desmarque para confirmar.</label>`:''}
   ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<label class="chk"><input type="checkbox" id="lTornaFixo"> Tornar fixo mensal sem prazo a partir daqui (repete todo mês até eu encerrar)</label>`:''}
-  ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<div class="fgrid" id="wNEd" style="margin-top:-4px"><label class="f"><span>Nº de parcelas</span><input id="lNEd" type="number" min="1" max="120" value="${ed.total_parcelas||1}"></label><div class="muted" style="align-self:end;font-size:12.5px;padding-bottom:12px">${ed.grupo_id?`Esta é a parcela ${ed.parcela}. Aumentar cria novas parcelas no fim; diminuir apaga as últimas em aberto.`:'Aumente para transformar este lançamento em parcelado (o valor acima é o de cada parcela).'}</div></div>`:''}
+  ${ed&&!ed.recorrente&&ed.tipo!=='transferencia'?`<div class="fgrid" id="wNEd" style="margin-top:-4px"><label class="f"><span>Nº de parcelas</span><input id="lNEd" type="number" min="1" max="600" value="${ed.total_parcelas||1}"></label><div class="muted" style="align-self:end;font-size:12.5px;padding-bottom:12px">${ed.grupo_id?`Esta é a parcela ${ed.parcela}. Aumentar cria novas parcelas no fim; diminuir apaga as últimas em aberto.`:'Aumente para transformar este lançamento em parcelado (o valor acima é o de cada parcela).'}</div></div>`:''}
   ${ed&&ed.grupo_id?`<label class="chk"><input type="checkbox" id="lGrupo"> Aplicar descrição, valor, data, favorecido, categoria e conta ${ed.recorrente?'aos próximos meses (lançamento fixo sem prazo)':`às parcelas seguintes (${ed.parcela}/${ed.total_parcelas})`}</label>`:''}
   <div class="err" id="lErr2"></div>
   <div class="modal-actions">${ed?'<button class="btn danger" id="lDel">Excluir</button>':''}${ed&&ed.recorrente?`<button class="btn" onclick="encerrarRecorrencia('${ed.id}')" title="Para de repetir depois deste mês">⏹ Encerrar fixo</button>`:''}${ed?'<span style="margin-right:auto"></span>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="lOk">Salvar</button></div>`);
@@ -120,7 +120,7 @@ window.formLanc = (id, pre={}) => {
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
     const modoTot = !!ed && $('#lModoEd')?.value==='total';
     if(modoTot){ const pg=S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&x.pago).reduce((s,x)=>s+Number(x.valor),0); if(valor<=pg){ $('#lErr2').textContent=`O total precisa ser maior que o já pago nesta série (${brl(pg)}).`; return; } }
-    const nNovo = ed && $('#lNEd') ? Math.max(1,Math.min(120,Math.round(Number($('#lNEd').value)||1))) : null;
+    const nNovo = ed && $('#lNEd') ? Math.max(1,Math.min(600,Math.round(Number($('#lNEd').value)||1))) : null;
     const nAtual = ed ? (ed.total_parcelas||1) : null;
     if(ed && nNovo!=null && nNovo<nAtual){
       const g=S.lanc.filter(x=>x.grupo_id===ed.grupo_id);
@@ -160,7 +160,7 @@ window.formLanc = (id, pre={}) => {
       }
     } else {
       const rep=$('#lRep').value, semFim=rep==='fixo'&&$('#lSemFim').checked;
-      const n=semFim ? 120 : rep?Math.max(2,Math.min(120,Number($('#lN').value)||2)):1;
+      const n=semFim ? 120 : rep?Math.max(2,Math.min(600,Number($('#lN').value)||2)):1; // até 600 parcelas (financiamentos longos)
       const grupo = n>1?uuid():null; const rows=[];
       // parcelado: divide o valor, ajustando centavos na 1ª parcela
       const dividir = rep==='parc' && $('#lModo').value==='total';
