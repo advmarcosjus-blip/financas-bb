@@ -279,6 +279,16 @@ function avisoPrevistos(){
   return `<div class="card no-print" style="border-color:#f3c98b;background:#fff8ec;margin-bottom:14px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>⚠ ${P.length} cobrança(s) fixa(s) no cartão aguardando confirmação</b><span class="grow"></span><button class="btn sm pri" onclick="confirmarCobrancasVencidas(${esc(JSON.stringify(P.map(x=>x.id)))})">Confirmar todas pelo valor previsto</button></div>
   ${P.map(l=>`<div class="list-item"><span class="grow">${esc(l.descricao)} <span class="muted">· ${esc(byId(S.contas,l.conta_id)?.nome||'')} · ${fdata(l.data)}</span></span><b>${brl(l.valor)}</b><button class="btn sm" onclick="confirmarCobranca('${l.id}')">Confirmar / ajustar</button></div>`).join('')}</div>`;
 }
+// O banco devolve no máximo 1000 linhas por consulta: tabelas que passam disso são lidas em lotes.
+// A ordem inclui o id para que nenhuma linha se repita nem fique de fora entre um lote e outro.
+async function carregarTodos(tabela, coluna, asc=true){
+  let out=[], from=0;
+  while(true){
+    const d = await q(sb.from(tabela).select('*').order(coluna,{ascending:asc}).order('id').range(from, from+999));
+    out = out.concat(d); if(d.length<1000) break; from+=1000;
+  }
+  return out;
+}
 async function carregarLanc(){
   let out=[], from=0;
   while(true){
