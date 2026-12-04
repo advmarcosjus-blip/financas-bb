@@ -19,6 +19,15 @@ const juntarNotaPub = (nota, auto) => { nota=(nota||'').trim(); if(!nota) return
   return ehRico(nota) ? nota+'<br><br><b>'+MARCA_PUB+'</b><br>'+esc(auto).replace(/\n/g,'<br>') : nota+'\n\n'+MARCA_PUB+'\n'+auto; };
 const notaDaDescPub = d => { d=String(d||''); const i=d.indexOf(MARCA_PUB); if(i<0) return '';
   return d.slice(0,i).replace(/(<br\s*\/?>|<b>|\s)+$/gi,'').trim(); };
+// Sistema do tribunal da publicação (o do processo cadastrado; sem processo, deduz pelo tribunal)
+const sisPub = x => { const p=byId(S.processos,x.processo_id); const s=p?.sistema || (/^TRT/i.test(x.tribunal||'')?'PJe-JT':x.tribunal==='TJMG'?'eproc':'PJe'); return LINK_SISTEMA[s]?s:null; };
+// Copia o número e abre o sistema do tribunal numa aba própria (reaproveitada nos cliques seguintes),
+// para conferir o prazo lá, principalmente nos processos sigilosos.
+window.abrirSistemaPub = id => { const x=byId(S.publicacoes,id), s=sisPub(x); if(!s) return;
+  if(x.numero){ const t=document.createElement('textarea'); t.value=x.numero; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); }catch(_){} t.remove(); }
+  window.open(LINK_SISTEMA[s], 'tribunal_'+s);
+  toast(x.numero ? `Número ${x.numero} copiado: cole na consulta do ${s}.` : 'Abrindo o '+s+'.'); };
+const btSisPub = (x, cls='btn sm') => { const s=sisPub(x); return s ? `<button type="button" class="${cls}" onclick="abrirSistemaPub('${x.id}')" title="Copia o número do processo e abre o ${s}">↗ Acessar ${s}</button>` : ''; };
 async function criarEventoPub(pub, nota){
   const p=byId(S.processos,pub.processo_id), cli=p?nomeCliPuro(p.cliente_id):'';
   const ini=(pub.tipo_documento||pub.tipo_comunicacao||'Intimação');
@@ -127,7 +136,7 @@ function cardPub(x){
       <div class="muted" style="font-size:12.5px">vence ${isoBr(prazoPub(x).fim)}${ev?` · agenda ${isoBr(ev.data)}`:' · fora da agenda'}</div>`:`<div class="neg" style="font-weight:600">Prazo não identificado</div><div class="muted" style="font-size:12.5px">${ev?'agenda '+isoBr(ev.data):'informe ao tratar'}</div>`}</div></div>
   <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
-    ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}
+    ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}${btSisPub(x)}
     ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="vincularPub('${x.id}')">Vincular a processo existente</button><button class="btn sm" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo novo</button>`:''}
     ${p&&pode('processos','editar')?`<button class="btn sm" onclick="andamentoDaPub('${x.id}')">Registrar como andamento</button>`:''}
     <span class="grow"></span>
@@ -146,7 +155,7 @@ function cardPubCli(x){
     <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · partes: '+esc(pols):''}</div></div></div>
   <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
-    ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}
+    ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}${btSisPub(x)}
     ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo</button><button class="btn sm" onclick="vincularPub('${x.id}')">Vincular a processo existente</button>`:''}
     <span class="grow"></span>
     ${ed&&x.status!=='tratada'?`<button class="btn sm pri" onclick="statusPub('${x.id}','tratada')">Marcar tratada</button>`:''}
@@ -187,6 +196,7 @@ window.tratarPub = id => {
   abrirModal(`<h3>Tratar publicação</h3>
   <p class="muted" style="margin-top:-6px;font-size:13px">${p?esc(nomeCli(p.cliente_id))+' · ':''}${esc(x.tipo_documento||x.tipo_comunicacao||'')} · disponibilizada em ${isoBr(x.data_disp)}</p>
   ${x.numero?`<button type="button" class="btn" id="tpNum" title="Clique para copiar" style="width:100%;display:flex;justify-content:space-between;font-family:ui-monospace,Consolas,monospace;font-size:14px;background:#f4f7fc;margin-bottom:12px"><span>${esc(x.numero)}</span><span class="muted" id="tpNumC" style="font-family:system-ui;font-size:12px">📋 copiar</span></button>`:''}
+  ${sisPub(x)?`<div style="margin:-4px 0 12px">${btSisPub(x)} <span class="muted" style="font-size:12.5px">copia o número e abre o sistema para conferir o prazo</span></div>`:''}
   <div class="fgrid"><label class="f"><span>Prazo (dias)</span><input type="number" id="tpDias" min="1" max="365" value="${x.prazo_dias||''}" placeholder="${x.prazo_dias?'':'não identificado no texto'}"></label>
   <label class="f"><span>Contagem</span><select id="tpModo"><option value="uteis" ${corr?'':'selected'}>Dias úteis (cível, CPC)</option><option value="corridos" ${corr?'selected':''}>Dias corridos (criminal, CPP)</option></select></label></div>
   <label class="chk" id="tpUrgW"><input type="checkbox" id="tpUrg" ${x.prazo_urgente?'checked':''}> Réu preso / urgente (corre também no recesso de 20/12 a 20/01)</label>
