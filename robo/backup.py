@@ -28,7 +28,8 @@ def url_supabase():
 
 
 def ler_banco(url, chave):
-    h = {"apikey": chave, "Authorization": "Bearer " + chave}
+    # chave antiga (service_role, um JWT "eyJ...") vai também no Authorization; a nova ("sb_secret_...") só no apikey
+    h = {"apikey": chave, **({"Authorization": "Bearer " + chave} if chave.startswith("eyJ") else {})}
     with httpx.Client(timeout=120, headers=h) as cli:
         spec = cli.get(url + "/rest/v1/", headers={"Accept": "application/openapi+json"})
         spec.raise_for_status()
