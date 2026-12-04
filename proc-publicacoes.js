@@ -20,13 +20,13 @@ const juntarNotaPub = (nota, auto) => { nota=(nota||'').trim(); if(!nota) return
 const notaDaDescPub = d => { d=String(d||''); const i=d.indexOf(MARCA_PUB); if(i<0) return '';
   return d.slice(0,i).replace(/(<br\s*\/?>|<b>|\s)+$/gi,'').trim(); };
 // Sistema(s) do tribunal da publicação: primeiro pelo link do documento (mostra onde o processo corre de fato),
-// depois pelo cadastro do processo; sem nenhum dos dois, no TJMG oferece PJe e eproc (há processos nos dois).
+// depois pelo cadastro do processo; sem nenhum dos dois, oferece o PJe.
 // só o endereço do próprio tribunal conta (um link do portal de comunicações, comum a todos, não diz o sistema)
 const sisLinkPub = l => { let h=''; try{ h=new URL(l).hostname.toLowerCase(); }catch(_){ return null; }
   return /(^|\.)seeu\./.test(h) ? 'SEEU' : /(^|\.)eproc/.test(h) ? 'eproc' : /^pje[\w-]*\.trt\d+\.jus\.br$/.test(h) ? 'PJe-JT' : /^pje[\w-]*\.tj[a-z]{2}\.jus\.br$/.test(h) ? 'PJe' : null; };
 const sisPubs = x => { const p=byId(S.processos,x.processo_id); const t=x.tribunal||'';
   const s = sisLinkPub(x.link) || p?.sistema || (/^TRT/i.test(t) ? 'PJe-JT' : null);
-  return (s ? [s] : t==='TJMG' ? ['PJe','eproc'] : ['PJe']).filter(k=>LINK_SISTEMA[k]); };
+  return (s ? [s] : ['PJe']).filter(k=>LINK_SISTEMA[k] && k!=='eproc'); }; // sem botão para o eproc (pedido do escritório)
 const sisPub = x => sisPubs(x)[0] || null;
 // Copia o número e abre o sistema do tribunal numa aba própria (reaproveitada nos cliques seguintes),
 // para conferir o prazo lá, principalmente nos processos sigilosos.
