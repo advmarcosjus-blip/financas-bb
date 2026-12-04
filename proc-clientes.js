@@ -109,10 +109,10 @@ function relatorioLista({modo, itens, cols, presets, filtrosTxt, lsKey, padrao, 
     const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(arquivo)} ${hoje()}</title><style>
       @page{size:A4 ${ori};margin:12mm}
       body{font-family:"Segoe UI",system-ui,sans-serif;color:#1d2430;font-size:${usa.length>7?'9':'10.5'}pt;margin:0}
-      header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #8e1b1b;padding-bottom:8px;margin-bottom:10px}
-      header img{height:34px} header h1{font-size:14pt;margin:0;color:#8e1b1b} header .sub{font-size:8.5pt;color:#5f6670}
+      header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #173b7d;padding-bottom:8px;margin-bottom:10px}
+      header img{height:34px} header h1{font-size:14pt;margin:0;color:#173b7d} header .sub{font-size:8.5pt;color:#5f6670}
       table{width:100%;border-collapse:collapse} thead{display:table-header-group}
-      th{background:#f8eeee;color:#8e1b1b;text-align:left;font-size:8pt;text-transform:uppercase;letter-spacing:.03em;padding:5px 6px;border-bottom:1px solid #e3c9c9}
+      th{background:#eef2f8;color:#173b7d;text-align:left;font-size:8pt;text-transform:uppercase;letter-spacing:.03em;padding:5px 6px;border-bottom:1px solid #c9d3e3}
       td{padding:4px 6px;border-bottom:1px solid #e6e9ef;vertical-align:top} tr{page-break-inside:avoid} tbody tr:nth-child(even) td{background:#fafbfd}
       td:first-child{font-weight:600;white-space:nowrap} td.n,th.n{text-align:right;white-space:nowrap}
       footer{margin-top:8px;font-size:8pt;color:#8a919b}
