@@ -185,7 +185,8 @@ window.tratarPub = id => {
   const x=byId(S.publicacoes,id), p=byId(S.processos,x.processo_id), ev=byId(S.eventos,x.evento_id);
   const corr = x.evento_id||x.status==='tratada' ? !!x.prazo_corridos : (x.prazo_corridos || criminalPub(x));
   abrirModal(`<h3>Tratar publicação</h3>
-  <p class="muted" style="margin-top:-6px;font-size:13px">${esc(x.numero||'')}${p?' · '+esc(nomeCli(p.cliente_id)):''} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} · disponibilizada em ${isoBr(x.data_disp)}</p>
+  <p class="muted" style="margin-top:-6px;font-size:13px">${p?esc(nomeCli(p.cliente_id))+' · ':''}${esc(x.tipo_documento||x.tipo_comunicacao||'')} · disponibilizada em ${isoBr(x.data_disp)}</p>
+  ${x.numero?`<button type="button" class="btn" id="tpNum" title="Clique para copiar" style="width:100%;display:flex;justify-content:space-between;font-family:ui-monospace,Consolas,monospace;font-size:14px;background:#f4f7fc;margin-bottom:12px"><span>${esc(x.numero)}</span><span class="muted" id="tpNumC" style="font-family:system-ui;font-size:12px">📋 copiar</span></button>`:''}
   <div class="fgrid"><label class="f"><span>Prazo (dias)</span><input type="number" id="tpDias" min="1" max="365" value="${x.prazo_dias||''}" placeholder="${x.prazo_dias?'':'não identificado no texto'}"></label>
   <label class="f"><span>Contagem</span><select id="tpModo"><option value="uteis" ${corr?'':'selected'}>Dias úteis (cível, CPC)</option><option value="corridos" ${corr?'selected':''}>Dias corridos (criminal, CPP)</option></select></label></div>
   <label class="chk" id="tpUrgW"><input type="checkbox" id="tpUrg" ${x.prazo_urgente?'checked':''}> Réu preso / urgente (corre também no recesso de 20/12 a 20/01)</label>
@@ -204,6 +205,7 @@ window.tratarPub = id => {
     $('#tpPrev').innerHTML=`Publicação: <b>${isoBr(c.publicacao)}</b> · início da contagem: <b>${isoBr(c.inicio)}</b><br>Vencimento: <b>${isoBr(c.fim)}</b> · evento na agenda: <b>${isoBr(c.evento)}</b> (1 dia útil antes)`;
   };
   ['#tpDias','#tpModo','#tpUrg','#tpSem'].forEach(s=>{ $(s).oninput=prev; $(s).onchange=prev; }); prev();
+  if($('#tpNum')) $('#tpNum').onclick=async()=>{ const n=x.numero; try{ await navigator.clipboard.writeText(n); }catch(_){ const t=document.createElement('textarea'); t.value=n; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } $('#tpNumC').textContent='✓ copiado'; toast('Número copiado: '+n); };
   $('#tpOk').onclick = async () => {
     const sem=$('#tpSem').checked, n=Number($('#tpDias').value), cr=$('#tpModo').value==='corridos', urg=cr&&$('#tpUrg').checked;
     if(!sem && !(n>0)){ $('#tpErr').textContent='Informe o prazo em dias ou marque "Sem prazo".'; return; }
